@@ -17,3 +17,8 @@ desk.bteklabs.com {
   encode zstd gzip
   reverse_proxy btek-docs-app:3000
 }
+
+absensi.hanoman.co.id {
+  encode zstd gzip
+  reverse_proxy paspapan:80
+}
