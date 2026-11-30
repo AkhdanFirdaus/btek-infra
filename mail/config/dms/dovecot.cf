@@ -1,0 +1,1 @@
+auth_mechanisms = oauthbearer xoauth2

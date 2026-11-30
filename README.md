@@ -20,7 +20,7 @@ docker compose --env-file .env.production -p btek-infra up -d --wait
 docker compose --env-file .env.production -p btek-infra ps
 ```
 
-Hanya Caddy mempublikasikan port host 80/443. PostgreSQL tetap pada network privat. Route `desk.bteklabs.com` dilayani Caddy dari repo infra. Compose produksi btek-docs bergabung ke network `proxy` memakai alias unik `btek-docs-app`; workflow infra memuat ulang konfigurasi Caddy setelah deploy.
+Caddy mempublikasikan port host 80/443. Project mail terpisah mempublikasikan SMTP/25; lihat [mail/README.md](mail/README.md). Route publik `webmail.bteklabs.com` memerlukan backend mail siap sebelum reload infra. PostgreSQL tetap pada network privat. Route `desk.bteklabs.com` dilayani Caddy dari repo infra. Compose produksi btek-docs bergabung ke network `proxy` memakai alias unik `btek-docs-app`; workflow infra memuat ulang konfigurasi Caddy setelah deploy.
 
 ## RustFS bucket dan akses app
 

@@ -1,0 +1,111 @@
+name: btek-mail
+
+x-mail-logging: &mail-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mailserver:
+    image: ghcr.io/docker-mailserver/docker-mailserver@sha256:d0fe7668defe157aad57ea31b1707ad1e2fb57d7a91bdf17cbdf876549946c86
+    hostname: ${MAIL_HOSTNAME:?MAIL_HOSTNAME is required}
+    restart: unless-stopped
+    cpus: 1.0
+    mem_limit: 1g
+    logging: *mail-logging
+    environment:
+      OVERRIDE_HOSTNAME: ${MAIL_HOSTNAME:?MAIL_HOSTNAME is required}
+      POSTMASTER_ADDRESS: ${MAIL_POSTMASTER_ADDRESS:?MAIL_POSTMASTER_ADDRESS is required}
+      ACCOUNT_PROVISIONER: FILE
+      ONE_DIR: "1"
+      PERMIT_DOCKER: none
+      SPOOF_PROTECTION: "1"
+      SSL_TYPE: manual
+      SSL_CERT_PATH: /run/dms-tls/fullchain.pem
+      SSL_KEY_PATH: /run/dms-tls/privkey.pem
+      ENABLE_OAUTH2: "1"
+      OAUTH2_INTROSPECTION_URL: ${KEYCLOAK_ISSUER:?KEYCLOAK_ISSUER is required}/protocol/openid-connect/userinfo
+      ENABLE_QUOTAS: "1"
+      POSTFIX_MAILBOX_SIZE_LIMIT: "1073741824"
+      POSTFIX_MESSAGE_SIZE_LIMIT: "26214400"
+      ENABLE_RSPAMD: "1"
+      ENABLE_SPAMASSASSIN: "0"
+      ENABLE_AMAVIS: "0"
+      ENABLE_CLAMAV: "0"
+      ENABLE_OPENDKIM: "0"
+      ENABLE_OPENDMARC: "0"
+      ENABLE_POLICYD_SPF: "0"
+      ENABLE_FAIL2BAN: "0"
+    ports:
+      - "${MAIL_PUBLIC_IPV4:?MAIL_PUBLIC_IPV4 is required}:25:25"
+    expose:
+      - "587"
+      - "993"
+    volumes:
+      - mail_data:/var/mail
+      - mail_state:/var/mail-state
+      - mail_logs:/var/log/mail
+      - ${MAIL_CONFIG_DIR:?MAIL_CONFIG_DIR is required}:/tmp/docker-mailserver
+      - ./config/dms/dovecot.cf:/tmp/docker-mailserver/dovecot.cf:ro
+      - ./config/dms/oauth2-local.conf.ext:/tmp/docker-mailserver/oauth2-local.conf.ext:ro
+      - ./config/dms/user-patches.sh:/tmp/docker-mailserver/user-patches.sh:ro
+      - ${MAIL_TLS_DIR:?MAIL_TLS_DIR is required}:/run/dms-tls:ro
+      - ${MAIL_JWKS_DIR:?MAIL_JWKS_DIR is required}:/etc/dovecot/keys:ro
+    networks:
+      mail:
+        aliases:
+          - ${MAIL_HOSTNAME:?MAIL_HOSTNAME is required}
+
+  roundcube:
+    image: roundcube/roundcubemail@sha256:a6ef4cff166b5e2056238bb400ca84210bd796c83d859495ab67e60101ff2c55
+    restart: unless-stopped
+    cpus: 0.2
+    mem_limit: 192m
+    logging: *mail-logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      ROUNDCUBEMAIL_DEFAULT_HOST: ssl://${MAIL_HOSTNAME:?MAIL_HOSTNAME is required}
+      ROUNDCUBEMAIL_DEFAULT_PORT: "993"
+      ROUNDCUBEMAIL_SMTP_SERVER: tls://${MAIL_HOSTNAME:?MAIL_HOSTNAME is required}
+      ROUNDCUBEMAIL_SMTP_PORT: "587"
+      ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE: 25M
+      ROUNDCUBEMAIL_DB_TYPE: sqlite
+      ROUNDCUBEMAIL_DES_KEY: ${ROUNDCUBE_DES_KEY:?ROUNDCUBE_DES_KEY is required}
+      ROUNDCUBEMAIL_OAUTH_CLIENT_SECRET: ${ROUNDCUBE_OAUTH_CLIENT_SECRET:?ROUNDCUBE_OAUTH_CLIENT_SECRET is required}
+      KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:?KEYCLOAK_ISSUER is required}
+    volumes:
+      - roundcube_db:/var/roundcube/db
+      - ./config/roundcube:/var/roundcube/config:ro
+    networks:
+      mail: {}
+      proxy:
+        aliases:
+          - btek-mail-roundcube
+    depends_on:
+      mailserver:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "php", "-r", "$$socket = @fsockopen('127.0.0.1', 80); exit($$socket ? 0 : 1);"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+networks:
+  mail:
+    name: btek-mail
+  proxy:
+    name: proxy
+    external: true
+
+volumes:
+  mail_data:
+    name: btek-mail-data
+  mail_state:
+    name: btek-mail-state
+  mail_logs:
+    name: btek-mail-logs
+  roundcube_db:
+    name: btek-mail-roundcube-db

@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 backups/
+mail/runtime/
 *.dump
 *.tar.gz
 *.sha256

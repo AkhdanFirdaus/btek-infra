@@ -1,0 +1,324 @@
+# Implementation plan: Docker Mailserver, Roundcube, dan Keycloak
+
+Tanggal: 2 November 2026. Status: PoC SSO lokal berhasil dan Compose mail sudah ditulis; integrasi produksi, operasi, dan cutover belum selesai.
+
+## Tujuan
+
+Menyediakan mailbox organisasi menggunakan Docker Mailserver (DMS), webmail Roundcube, dan autentikasi melalui Keycloak eksisting. Konfigurasi deployment dan runbook dimiliki `btek-infra`. Akun dan sesi organisasi memakai realm eksisting; data email disimpan persisten dan dapat dipulihkan.
+
+Rencana ini melanjutkan batas kepemilikan dalam [rencana pemisahan service](20261023-separate-services-plan.md). Rencana tersebut tetap menjadi sumber status pemisahan infra/app; checklist berikut khusus penambahan mail. Tahap implementasi mengikuti AGENTS.md serta skills ponytail, karpathy-guidelines, dan sixwhyo yang diwajibkan proyek.
+
+## Kondisi repository yang sudah diperiksa
+
+- `compose.yaml` infra berisi Caddy, Keycloak 26.8.1, PostgreSQL khusus Keycloak, dan RustFS. Network eksternal bersama bernama `proxy`; database Keycloak memakai network privat.
+- Caddy melayani `sso.bteklabs.com`, `s3.bteklabs.com`, `storage.bteklabs.com`, dan `desk.bteklabs.com`.
+- Workflow `.github/workflows/deploy-infra.yml` menyalin daftar file eksplisit ke `/opt/infra`, lalu menjalankan Compose project `btek-infra`. File mail baru perlu jalur deployment tersendiri.
+- Backup infra saat ini meliputi database Keycloak dan volume RustFS. Mail dan state SQLite Roundcube belum tercakup.
+- Realm `btek`, client `btek-docs-app`, dan role `btek-docs-user` diprovision dari repo `btek-docs`. Script yang diperiksa mempertahankan client lain, tetapi juga memperbarui beberapa pengaturan realm global. Integrasi mail perlu pemeriksaan regresi terhadap provisioning tersebut.
+- Temuan repository berasal dari source lokal. Snapshot host dan DNS awal tercatat di MAIL-01–04; peak penggunaan, PTR aktual, dan kesehatan stack mail produksi belum diverifikasi.
+
+## Keputusan arsitektur
+
+1. `mail/compose.yaml` dengan project `btek-mail` sudah ditambahkan di repo `btek-infra`. Runtime awal direncanakan satu host dengan infra, direktori `/opt/infra/mail`; penempatan final bergantung preflight port, IP, dan kapasitas. Project terpisah memberi siklus deploy mail sendiri. Gunakan jalur deployment tersendiri agar deployment infra tidak menghentikan mail.
+2. Service baru: `mailserver` dan `roundcube`. Untuk satu replica dan 1–10 mailbox, gunakan SQLite bawaan Roundcube pada volume persisten untuk menghindari container database tambahan; mailbox tetap di storage DMS. Tinjau PostgreSQL jika jumlah pengguna, pola akses, atau kebutuhan multi-replica berubah. Jangan memakai database Keycloak.
+3. Usulan alamat: domain mailbox `bteklabs.com`, FQDN SMTP/IMAP `mail.bteklabs.com`, webmail `webmail.bteklabs.com`. Ini default perencanaan, belum keputusan DNS atau perintah mengganti MX. Inventaris MX dan provider eksisting terlebih dahulu.
+4. Roundcube bergabung ke `proxy` menggunakan alias unik `btek-mail-roundcube`; Caddy meneruskan HTTPS webmail ke HTTP internal Roundcube. DMS dan Roundcube berbagi network mail tersendiri. Network mail perlu egress ke DNS, server mail tujuan, dan issuer HTTPS; jangan mengisolasinya dengan cara yang memutus egress.
+5. DMS mempublikasikan TCP 25 untuk pertukaran antarmailserver. Untuk tahap awal, IMAP dan submission hanya tersedia bagi Roundcube di network mail. Port 993/465/587 publik dibuka hanya bila klien desktop/mobile disertakan dalam scope lanjutan. Port 80/443 tetap ditangani Caddy. Perbarui README infra yang saat ini menyatakan hanya Caddy mempublikasikan port host.
+6. Gunakan image upstream dengan versi/digest tetap setelah pembuktian kompatibilitas DMS, Dovecot, Roundcube, dan Keycloak. Jangan memakai tag bergerak sebagai kontrak produksi atau menaikkan versi Keycloak hanya demi mail.
+7. Autentikasi memakai OAuth2/OIDC bawaan Roundcube dan XOAUTH2/OAUTHBEARER pada DMS. Roundcube menggunakan access token untuk IMAP dan SMTP; jangan memperlakukan ID token sebagai bearer token mail. Login proxy saja belum memenuhi alur autentikasi mailbox.
+8. Pakai realm `btek` di `https://sso.bteklabs.com/realms/btek`, client confidential baru `btek-roundcube`, dan role client `mail-user`. Infra memiliki client, role, dan mapper mail; btek-docs tetap memiliki client/role aplikasi. Jangan import ulang realm, mereset user, atau mengubah flow global saat menambah client.
+9. Mailbox diprovision melalui `ACCOUNT_PROVISIONER=FILE` dan CLI resmi DMS pada tahap awal. Keycloak mengautentikasi pengguna; akun SSO baru tidak otomatis membuat mailbox. Aktivasi memerlukan mailbox serta hak mail yang sesuai. Manajemen mailbox dilakukan operator melalui runbook.
+10. SSO menjadi jalur login webmail. Credential mailbox lokal, bila dibutuhkan oleh provisioner, dibuat acak dan disimpan terbatas; autentikasi password IMAP/SMTP harus ditolak atau dibatasi secara eksplisit pada konfigurasi yang sudah diverifikasi. Jangan mengganti SSO dengan penyamaan password Keycloak dan DMS.
+
+## Alur target
+
+```mermaid
+sequenceDiagram
+    participant U as Browser
+    participant R as Roundcube via Caddy
+    participant K as Keycloak realm btek
+    participant M as DMS: Dovecot/Postfix
+    U->>R: Buka webmail
+    R->>K: Authorization Code Flow
+    K-->>R: Callback, kemudian pertukaran code
+    R->>M: IMAP/SMTP dengan access token
+    M->>K: Validasi token dan identitas mail
+    K-->>M: Identitas/status sesuai konfigurasi
+    M-->>R: Akses mailbox yang sudah diprovision
+    R-->>U: Inbox / hasil pengiriman
+```
+
+Issuer harus konsisten dengan URL HTTPS publik dan dapat diakses browser, Roundcube, dan DMS. Gunakan DNS/routing internal yang benar apabila loopback ke IP publik tidak tersedia; pertahankan pemeriksaan sertifikat.
+
+## Daftar perubahan yang direncanakan
+
+| Lokasi | Isi |
+| --- | --- |
+| `todo/20261102-mailserver-roundcube-keycloak-plan.md` | Checklist dan bukti pelaksanaan. |
+| `mail/compose.yaml`, `mail/.env.example` | Dua service mail, network, volume, healthcheck, limits, dan referensi secret. |
+| `mail/config/roundcube/*.php` | Provider OAuth, host IMAP/SMTP tetap, TLS, dan konfigurasi sesi. |
+| `mail/config/dms/` | Template nonrahasia OAuth, TLS, Rspamd, dan kebijakan DMS. |
+| `mail/keycloak/` dan `mail/scripts/provision-keycloak-client.*` | Definisi client/role/mapper dan provisioning idempotent dengan akses terbatas. |
+| `mail/scripts/` | Administrasi mailbox, backup/restore, pemasangan sertifikat, dan smoke check. |
+| `.github/workflows/deploy-mail.yml` | Preflight, penyalinan artefak mail, deploy project mail, dan pengecekan hasil. |
+| `Caddyfile`, `compose.yaml`, workflow infra | Route/variable webmail, penyaluran variable ke Caddy, dan prosedur reload route. |
+| `.gitignore`, `README.md`, `mail/README.md` | Rahasia/data yang dikecualikan dan runbook operasi. |
+
+Database, email, state DMS, akun beserta hash password, private key DKIM/TLS, token, client secret, dan backup tidak masuk Git. Template hanya berisi placeholder. Hindari menampilkan hasil Compose yang sudah memuat secret di log CI.
+
+## Tahap 0 — Selesaikan perencanaan
+
+- [x] Minta kebutuhan dan tetapkan tiga komponen utama sesuai instruksi pengguna.
+- [x] Baca AGENTS.md, rencana pemisahan service, Compose, Caddy, workflow deploy, serta backup infra.
+- [x] Periksa kepemilikan provisioning realm/client pada btek-docs.
+- [x] Rujuk dokumentasi resmi OAuth Roundcube, OAuth DMS, serta endpoint OIDC Keycloak.
+- [x] Susun arsitektur, dependensi, checklist, kriteria penerimaan, dan rollback dalam dokumen ini.
+- [x] Pisahkan pekerjaan kode, tindakan manual Ubuntu, tindakan DNS/Keycloak/backup di luar host, serta keputusan operator pada antrean kerja berikut.
+
+## Antrean kerja setelah Compose mail
+
+Checklist MAIL-01–37 di bawah tetap menjadi sumber bukti dan status. Checklist berikut memisahkan artefak yang dapat ditulis di repository dari tindakan operator. Satu nomor MAIL dapat muncul di kedua sisi: script yang selesai ditulis belum berarti script sudah dijalankan atau hasilnya diverifikasi pada host produksi.
+
+### A. Pekerjaan kode di repository / PoC lokal
+
+- [x] **MAIL-13–16:** Tambahkan project Compose `mail/`, konfigurasi DMS/Roundcube, volume, network, OAuth, TLS, dan batas resource awal. Hasil saat ini baru konfigurasi; belum ada layanan mail produksi yang berjalan.
+- [ ] **MAIL-12, MAIL-31:** Lengkapi PoC lokal untuk refresh token, logout, pencabutan role, Keycloak tidak tersedia, serta validasi konfigurasi dan network terisolasi. Catat hasil dan batasnya; uji hostname produksi tetap di MAIL-34.
+- [ ] **MAIL-17–19:** Siapkan perubahan Caddy, helper pemasangan/renewal sertifikat, dan konfigurasi DMS untuk rate/ukuran pesan, log, serta healthcheck. Gunakan parameter untuk keputusan yang belum ada; jangan mengaktifkan route produksi dari pekerjaan kode ini saja.
+- [ ] **MAIL-20, MAIL-24:** Tulis provisioning client/scope/role mail yang idempotent dan pemeriksaan regresi btek-docs. Script hanya mengelola resource mail; pemakaian credential produksi serta eksekusinya dilakukan oleh operator.
+- [ ] **MAIL-21–23:** Tulis runbook dan perintah administrasi mailbox, alias, perubahan email, serta onboarding/offboarding. Kebijakan retensi/hapus/forward harus diisi sebelum dipakai untuk akun nyata.
+- [ ] **MAIL-26–28:** Tulis template monitoring dan script backup/restore yang menerima lokasi, enkripsi, retensi, serta tujuan luar host sebagai input. Uji restore yang membuktikan pemulihan data tetap pekerjaan manual.
+- [ ] **MAIL-29–30:** Tulis workflow deploy mail, preflight, rollback, upgrade, dan prosedur rotasi secret. Jangan masukkan credential produksi ke Git atau log CI.
+- [ ] **MAIL-03, MAIL-05:** Siapkan lembar pengamatan peak dan daftar pemeriksaan realm Keycloak tanpa mengubah realm global; angka host dan konfigurasi aktual diisi dari pemeriksaan operator.
+
+### B. Pekerjaan manual pada server Ubuntu tujuan
+
+- [ ] **MAIL-03:** Ukur peak CPU, RAM/swap, I/O, disk, dan container saat beban representatif; tetapkan kuota, limit, serta ambang alert dari hasilnya. Snapshot idle yang sudah ada belum menyelesaikan item ini.
+- [ ] **MAIL-04, MAIL-31:** Periksa IP `202.83.121.173`, listener port 25, firewall, egress SMTP/DNS/HTTPS, serta resolusi issuer Keycloak dari host dan container. Periksa network Docker `proxy` sebelum menjalankan stack.
+- [ ] **MAIL-18:** Pasang sertifikat dan private key `mail.bteklabs.com` pada path runtime dengan izin terbatas; jalankan renewal dan verifikasi DMS menyajikan sertifikat baru. Metode ACME/credential DNS ditetapkan terlebih dahulu.
+- [ ] **MAIL-08–11, MAIL-20–21:** Setelah client/role Keycloak tersedia, isi `.env` dan material public key JWKS pada direktori runtime, provision mailbox pilot lewat CLI DMS, lalu cocokkan email mailbox dengan identitas SSO. Secret tidak dimasukkan ke repository.
+- [ ] **MAIL-17, MAIL-29, MAIL-31:** Salin artefak deploy, jalankan preflight Compose, hidupkan backend mail, periksa log/health, kemudian terapkan dan reload route Caddy sesuai pilihan akses webmail. Catat perintah dan hasil sebenarnya.
+- [ ] **MAIL-19, MAIL-26:** Periksa Rspamd, queue, anti-spoofing, log rotation, resource limit, disk, sertifikat, dan alert di host. Sesuaikan konfigurasi kode jika hasil runtime menuntut perubahan.
+- [ ] **MAIL-27–28:** Jalankan backup terenkripsi ke tujuan di luar host dan latihan restore ke project/volume terisolasi; periksa mailbox, alias, SQLite, DKIM, TLS, serta secret pemulihan. Catat waktu pemulihan aktual.
+- [ ] **MAIL-24, MAIL-32–35:** Jalankan uji regresi btek-docs, kirim/terima eksternal, penolakan open relay, matriks SSO produksi, dan restart/recreate tanpa kehilangan data.
+- [ ] **MAIL-36–37:** Setelah pilot dan restore lulus, lakukan cutover terjadwal bila MX perlu diubah; pantau queue, bounce, SSO, delivery, kapasitas, dan error. Catat bukti serta rollback yang tersedia.
+
+### C. Pekerjaan manual di luar server Ubuntu
+
+- [ ] **MAIL-04, MAIL-25, MAIL-36:** Operator DNS/provider mengatur PTR, mengaudit MX/SPF/DMARC, mempublikasikan DKIM, dan mengatur TTL/cutover. Kemampuan mengatur PTR sudah dikonfirmasi, tetapi record aktual belum ada.
+- [ ] **MAIL-05, MAIL-08–11, MAIL-20, MAIL-24:** Admin Keycloak memeriksa realm aktual, membuat client/scope/role mail, menegakkan email terverifikasi, lalu memeriksa regresi client btek-docs. Jalankan script yang disiapkan di bagian A dengan hak terbatas.
+- [ ] **MAIL-06, MAIL-28:** Operator menentukan tujuan backup di luar host, retensi, RPO/RTO, dan penanggung jawab pemulihan.
+
+### Menunggu keputusan operator
+
+| Keputusan | Default sementara | Item yang tertahan |
+| --- | --- | --- |
+| Konfirmasi domain mailbox dan hostname final | `bteklabs.com`, `mail.bteklabs.com`, `webmail.bteklabs.com` sesuai DNS saat ini. | Aktivasi MAIL-17–18, MAIL-25, MAIL-36. |
+| Akses webmail publik atau VPN/IP | Dikonfirmasi 11 November 2026: webmail publik melalui HTTPS dan SSO; route belum diaktifkan. | Aktivasi MAIL-17 dan uji penerimaan webmail MAIL-34. |
+| Kuota per mailbox, batas ukuran/rate pesan, antivirus, dan ambang kapasitas | Pengguna mendelegasikan nilai awal (11 November 2026). Default perencanaan: 1 GiB/mailbox, 25 MiB/pesan total termasuk encoding/lampiran, 100 pesan keluar/jam/akun; Rspamd aktif, ClamAV nonaktif, alert disk 80%/90%. Bukan standar universal; belum diterapkan dan perlu validasi kapasitas serta enforcement. | Penyelesaian MAIL-03, MAIL-19, MAIL-26, uji kuota MAIL-32. |
+| Provider DNS dan cara memperoleh sertifikat mail | Dikonfirmasi 11 November 2026: TLS gratis Let’s Encrypt dan renewal otomatis. Caddy untuk webmail; rencana Certbot DNS-01 dan hook reload DMS untuk mail. Credential DNS terbatas masih diperlukan. | Aktivasi MAIL-18, publikasi DKIM/PTR MAIL-04/25, deployment MAIL-29. |
+| Lokasi backup di luar host, enkripsi, retensi, RPO/RTO, dan penanggung jawab | Dikonfirmasi 11 November 2026: backup setiap dua minggu (14 hari); setiap snapshot disimpan dua tahun sejak tanggal pembuatannya. Backup baru tidak memperpanjang retensi snapshot lama. Penghapusan snapshot yang melewati retensi perlu diterapkan dan diuji pada script backup. Tujuan luar host, enkripsi, RTO dan operator belum ditetapkan. Jeda backup berpotensi kehilangan perubahan sekitar 14 hari saat jadwal normal. | MAIL-06, penyelesaian MAIL-27–28, MAIL-35. |
+| Kebijakan user mail: email terverifikasi, MFA, pencabutan sesi, forward/arsip/hapus setelah offboarding | Hanya user berizin `mail-user` dan mailbox yang diprovision dapat login; PoC belum menetapkan batas pencabutan. | MAIL-05, MAIL-09, MAIL-11–12, MAIL-21–23, MAIL-34. |
+| Klien desktop/mobile | Fase awal hanya Roundcube; port 993/587 tidak dipublikasikan. | Perluasan port dan metode autentikasi klien di luar penerimaan webmail awal. |
+
+### Urutan penerapan
+
+Selesaikan kode dan PoC yang tidak membutuhkan secret produksi → putuskan parameter pada tabel di atas → siapkan DNS/Keycloak/backup → jalankan preflight dan backend di Ubuntu → pasang TLS dan route webmail → uji pilot, keamanan, serta restore → cutover DNS → amati layanan. Tandai item MAIL-01–37 selesai hanya setelah bukti untuk bagian kode **dan** tindakan manual yang relevan tercatat.
+
+## Tahap 1 — Preflight lingkungan
+
+- [x] MAIL-01 Inventaris domain, MX/provider mailbox aktif, jumlah user awal, alias, kuota, kebutuhan migrasi email, serta operator. Jika sudah ada provider, tambahkan rencana migrasi/cutover sebelum mengubah MX. Konfirmasi pengguna: belum ada email/provider aktif, tidak perlu migrasi, skala awal 1–10 mailbox, alias sederhana, dan satu operator. Penentuan kuota per mailbox ditunda ke MAIL-03 setelah kapasitas host diketahui. DNS publik yang sudah berisi MX tetap perlu diidentifikasi/dikonfirmasi sebelum perubahan.
+
+#### Bukti awal MAIL-01 — DNS publik, 2 November 2026
+
+Pemeriksaan DNS read-only dari WSL menemukan:
+
+- NS domain: `adel.ns.cloudflare.com` dan `oswald.ns.cloudflare.com`.
+- MX: prioritas 10 ke `mail.bteklabs.com`.
+- A `mail.bteklabs.com`: `202.83.121.173`; tidak ditemukan record AAAA.
+- SPF pada apex: `v=spf1 +a +mx -all`.
+- DMARC: `v=DMARC1; p=quarantine; rua=mailto:admin@bteklabs.com`.
+- Lookup PTR untuk `202.83.121.173` tidak mengembalikan jawaban pada saat pemeriksaan.
+- Percobaan koneksi SMTP/STARTTLS dari lingkungan pemeriksaan tidak menghasilkan respons yang dapat dibaca; hasil ini tidak cukup untuk menyimpulkan layanan mati atau port 25 diblokir di server.
+
+Kesimpulan sementara: `bteklabs.com` sudah diarahkan ke host MX, sehingga domain ini tidak boleh diperlakukan sebagai domain email baru dan MX tidak boleh diganti sebelum operator mengidentifikasi layanan yang sedang menerima email. DNS saja belum mengungkap aplikasi/provider, mailbox yang aktif, atau kebutuhan migrasinya. Tidak ada DNS yang diubah.
+
+#### Konfirmasi pengguna MAIL-01
+
+- Belum ada email/provider yang digunakan organisasi; tidak ada kebutuhan migrasi mailbox lama.
+- Perkiraan kebutuhan awal 1–10 mailbox; alias sederhana; satu operator mengelola mailbox.
+- Kuota belum diputuskan; MAIL-03 akan menetapkan nilai setelah kapasitas produksi diukur.
+- Pengguna mengonfirmasi belum ada layanan/email organisasi yang aktif; MX sudah diarahkan ke IP server yang direncanakan. Pastikan listener mail belum dipakai layanan lain sebelum deployment, lalu tetapkan PTR dan verifikasi DNS pada MAIL-04.
+
+- [x] MAIL-02 Konfirmasi hostname, IP publik statis, PTR, reputasi IP, akses inbound/outbound TCP 25, dan kebijakan provider. Pengguna mengonfirmasi `202.83.121.173` sebagai IP tujuan yang statis, inbound/outbound TCP 25 diizinkan, serta PTR dapat diatur ke `mail.bteklabs.com`. Nama provider tidak disebutkan. Record PTR aktual masih kosong dan akan dibuat/diverifikasi pada MAIL-04 sebelum layanan mail menerima trafik.
+
+#### Bukti awal MAIL-02 — host MX saat ini, 2 November 2026
+
+- Pengguna mengonfirmasi `202.83.121.173` sebagai IP server yang direncanakan. Hostname yang sudah tercatat sebagai MX adalah `mail.bteklabs.com`, dengan A ke IP tersebut; tidak ada AAAA dan PTR tidak ditemukan. Jangan menambah record AAAA atau mengubah MX sampai jalur IPv6/SMTP dipastikan.
+- APNIC RDAP menempatkan IP dalam blok `202.83.120.0/22` yang terdaftar pada PT. Cybertechtonic Pratama; RIPEstat mengamati origin AS131745. Ini mengenali pemegang blok/rute jaringan, bukan pemilik akun server BTEK, jaminan IP statis, atau kebijakan layanan. Lihat [catatan APNIC](https://rdap.apnic.net/ip/202.83.121.173).
+- Lookup PTR untuk IP menghasilkan jawaban kosong. Pengguna menyatakan PTR dapat diatur; penetapan serta propagasinya menunggu MAIL-04.
+- Lookup DNSBL untuk Spamhaus ZEN dan SpamCop mengembalikan NXDOMAIN pada waktu pemeriksaan (tidak ditemukan listing pada dua sumber tersebut). Ini hanya snapshot dua daftar, bukan sertifikat reputasi atau jaminan deliverability.
+- Koneksi TCP dari runner pemeriksa ke port 25, 465, 587, dan 993 gagal/timeout. Pada pemeriksaan pembanding, HTTPS ke `mail.bteklabs.com:443` dan `sso.bteklabs.com:443` berhasil, sehingga kegagalan port mail terbatas pada jalur/port yang diuji; tetap belum membuktikan aturan inbound server. Akses outbound TCP 25 dari server tidak dapat dibuktikan dari pemeriksaan eksternal ini.
+- Pengguna mengonfirmasi IP statis, inbound/outbound TCP 25 diizinkan, dan PTR dapat diarahkan ke `mail.bteklabs.com`. Nama provider/host tidak disampaikan. Pengaturan aktual PTR tetap diverifikasi melalui MAIL-04; konektivitas port mail dari runner hanya bukti jalur uji dan bukan pembuktian policy provider.
+
+- [ ] MAIL-03 Periksa kapasitas dan penggunaan CPU/RAM/disk/IOPS produksi serta pertumbuhan mailbox. Tetapkan limit service, kebijakan antivirus/Rspamd, kuota, alert disk, dan kapasitas backup berdasarkan hasil host. Pengguna mengonfirmasi host memiliki 2 core dan 4 GB RAM. Status parsial: tiga snapshot host sudah diterima dan tidak menunjukkan tekanan memori/swap aktif saat diamati; peak setelah penerapan limit baru, pertumbuhan mailbox, kuota, dan kapasitas backup masih belum diketahui.
+
+#### Bukti awal MAIL-03 — kapasitas dan snapshot penggunaan, 2 November 2026
+
+- Kebutuhan awal adalah 1–10 mailbox. Pertumbuhan mailbox, kuota per akun, dan retensi backup belum diputuskan.
+- Pengguna mengoreksi kapasitas server menjadi 2 core CPU dan 4 GB RAM. Angka ini adalah spesifikasi yang disampaikan, bukan hasil pengukuran penggunaan.
+- Snapshot operator menunjukkan `nproc` melaporkan 4 CPU yang tersedia bagi proses (tidak membedakan core fisik dan thread), sementara Linux melaporkan total RAM 3.2 GiB. Pertahankan perbedaan antara spesifikasi yang disampaikan (2 core/4 GB) dan angka yang terlihat OS.
+- Pada snapshot tersebut load average 0.37/0.44/0.36; tiga sampel `iostat` menunjukkan CPU 84.5–96.8% idle, iowait 0–0.02%, dan disk `sda` di bawah 0.3% util. Ini menunjukkan beban rendah selama beberapa detik pengukuran, bukan kapasitas puncak atau IOPS jangka panjang.
+- `free -h` melaporkan RAM 3.2 GiB total, 1.8 GiB used, 311 MiB free, 1.4 GiB buff/cache, dan 1.5 GiB available. Swap 2 GiB tersedia dengan sekitar 459 MiB terpakai. Pemakaian swap tidak membuktikan tekanan aktif; PSI dan laju swap baru diukur pada snapshot lanjutan di bawah.
+- Root filesystem ext4 berukuran 98 GiB dengan 76 GiB tersedia (19% terpakai); inode terpakai 8%. Disk virtual `sda` berukuran 250 GB, tetapi LV/filesystem yang terlihat hanya 98 GiB. Sampel I/O sangat ringan; pantau pertumbuhan email, log, dan backup karena data mail bertambah menetap.
+- `docker stats` pada snapshot menjumlahkan sekitar 942 MiB pemakaian tujuh container aktif: app 80 MiB, worker 28 MiB, PostgreSQL aplikasi 30 MiB, Caddy 22 MiB, Keycloak 625 MiB, PostgreSQL Keycloak 32 MiB, dan RustFS 125 MiB. Ini satu snapshot, bukan peak.
+- Snapshot lanjutan: PSI memory `some` avg10/avg60 0.00 dan avg300 0.03; `full` seluruhnya 0.00. Dalam 10 detik `vmstat`, `swpd` stabil sekitar 469584 KiB, swap-in 0, swap-out 0 pada 9 dari 10 sampel dan 2 KiB/s pada satu sampel. CPU idle 90–100% dan I/O wait 0%. Tidak terlihat tekanan memori atau swap aktif selama interval pendek ini; nilai PSI total bersifat kumulatif sejak boot.
+- Pemeriksaan `journalctl -k --since '7 days ago'` tidak menghasilkan baris OOM yang cocok dengan pola pencarian. Ini tidak menggantikan pemantauan setelah container baru berjalan.
+- `docker stats` lanjutan tetap menunjukkan pemakaian container sekitar 942 MiB; Keycloak 624 MiB, app 80 MiB, worker 28 MiB, PostgreSQL aplikasi 30 MiB, Caddy 22 MiB, PostgreSQL Keycloak 31 MiB, RustFS 125 MiB. Batas container tetap lama (Keycloak 2 GiB, Caddy 256 MiB, PostgreSQL Keycloak 1 GiB), jadi deployment infra dengan Compose baru belum terjadi.
+- `df` lanjutan konsisten dengan sampel sebelumnya: filesystem 98 GiB, 18 GiB terpakai, 76 GiB tersedia, 19% penuh.
+- Pengukuran ulang berikutnya kembali menunjukkan PSI memory avg10/avg60/avg300 `some` dan `full` semuanya 0.00. `vmstat` 10 detik menunjukkan `swpd` stabil 469584 KiB, swap-in nol, dan swap-out nol kecuali satu sampel 2 KiB/s. CPU idle 87–100%, I/O wait 0%; run queue mencapai 6 pada sampel terakhir, tanpa antrean I/O.
+- Pada pengukuran ulang ini, pemakaian container berjumlah sekitar 945 MiB; Keycloak 624 MiB. Batas masih sama dengan konfigurasi lama (Keycloak 2 GiB, Caddy 256 MiB, PostgreSQL Keycloak 1 GiB, RustFS 1 GiB). Tidak ada baris OOM yang cocok pada pemeriksaan tujuh hari, dan filesystem tetap 76 GiB tersedia (19% terpakai).
+- Nilai limit pada `docker stats` masih nilai sebelum tuning (misalnya Keycloak 2 GiB dan RustFS 1 GiB). Perubahan di `btek-infra/compose.yaml` belum diterapkan ke container berjalan; setelah deploy, periksa limit aktual, restart/OOM, memory PSI, dan swap-in/out.
+- Sebelum tuning, `btek-infra/compose.yaml` memberi batas maksimum RAM container: Caddy 256 MiB, PostgreSQL Keycloak 1 GiB, Keycloak 2 GiB, dan RustFS 1 GiB; total sekitar 4.25 GiB.
+- Compose infra sudah dituning untuk host kecil: Caddy 128 MiB/0.25 CPU, PostgreSQL Keycloak 512 MiB/0.25 CPU, Keycloak 1 GiB/0.75 CPU, dan RustFS 1 GiB/0.5 CPU. Heap Keycloak dibatasi ke 55% RAM container dengan initial heap 15%. Total batas infra sekarang 2.625 GiB dan 1.75 CPU. Ini perubahan batas konfigurasi, bukan hasil ukur pemakaian aktual.
+- `btek-docs-app/compose.production.yaml` memberi batas maksimum: app 1.5 GiB, worker 256 MiB, dan PostgreSQL aplikasi 1 GiB; total sekitar 2.75 GiB. Sebelum tuning infra, batas gabungan kedua Compose sekitar 7 GiB; angka ini belum termasuk DMS/Roundcube, host OS, proses lain, dan container lain. Batas maksimum bukan penggunaan aktual atau reservasi RAM.
+- Dokumentasi DMS saat ini merekomendasikan 1 vCore, RAM 2 GiB, dan swap tersedia; minimum 512 MiB hanya jika komponen berat seperti ClamAV dihindari. Dokumentasi yang sama menyebut ClamAV memakai sekitar 850 MiB untuk signature dan dapat membutuhkan host 3 GiB bila swap tidak tersedia. Karena itu Rspamd menjadi kandidat filter spam awal dan ClamAV tetap menunggu pengukuran kapasitas. Lihat [FAQ DMS](https://docker-mailserver.github.io/docker-mailserver/latest/faq/) dan [panduan Rspamd DMS](https://docker-mailserver.github.io/docker-mailserver/latest/config/security/rspamd/).
+- Profil awal mail yang disesuaikan dengan snapshot: DMS `mem_limit: 1g`, `cpus: 1.0`, Rspamd aktif dan ClamAV nonaktif; Roundcube `mem_limit: 192m`, `cpus: 0.2`, SQLite persisten. Plafon gabungan sekitar 1.19 GiB dan 1.2 CPU. Ini tetap di bawah rekomendasi DMS 2 GiB; DMS mendokumentasikan minimum 512 MiB bila komponen berat seperti ClamAV tidak digunakan. Profil ini kandidat pilot kecil, perlu validasi OOM/memory pressure serta beban kirim/terima, dan perlu verifikasi bahwa container dapat memakai swap sesuai kebutuhan DMS.
+- Setelah tuning infra, plafon teoretis infra + aplikasi + profil mail sekitar 6.56 GiB, sebelum host OS/proses lain; CPU caps infra + mail berjumlah 2.95 CPU, sementara aplikasi belum diberi CPU caps. Batas bukan reservasi atau penggunaan aktual. Snapshot menunjukkan container memakai sekitar 942 MiB dan host melaporkan 1.5 GiB available, sehingga mail tampak mungkin untuk pilot ringan tetapi ruang puncak terbatas. Jika terjadi memory pressure, OOM, atau swap aktif berkelanjutan, pindahkan mail atau tambah RAM.
+- Keycloak dibatasi 1 GiB dan PostgreSQL Keycloak 512 MiB; pemakaian Keycloak yang terukur sekitar 625 MiB pada satu snapshot. Keycloak menyarankan 2 GiB untuk deployment produksi kecil, sehingga batas 1 GiB merupakan pilihan ketat berbasis keterbatasan host dan harus dipantau untuk OOM/GC. RustFS tetap 1 GiB sesuai konfigurasi saat ini. Pantau healthcheck, restart/OOM, memory, dan CPU throttling setelah perubahan diterapkan.
+- Upaya SSH read-only langsung ke `deploy-apps@202.83.121.173` sebelumnya ditolak (`Permission denied (publickey,password)`). Operator kemudian menjalankan diagnostik host dan membagikan hasil yang diringkas di atas. Rahasia deployment tidak dibaca atau ditampilkan.
+
+Sebelum pilot mail dan setelah menerapkan Compose infra, ukur pemakaian peak serta ulangi pemeriksaan OOM dan batas container:
+
+```sh
+printf '\nMEMORY PRESSURE\n'; cat /proc/pressure/memory; vmstat 1 10
+printf '\nCURRENT CONTAINER LIMITS/USAGE\n'; docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}'
+printf '\nRECENT OOM EVENTS\n'; journalctl -k --since '7 days ago' | grep -iE 'out of memory|oom-kill|killed process'
+printf '\nDISK\n'; df -hT /var/lib/docker /opt/infra /opt/apps
+```
+
+Hapus path yang tidak ada pada host. Jangan memasang paket hanya untuk checklist ini.
+- [ ] MAIL-04 Tetapkan A/MX/PTR yang konsisten. Aktifkan AAAA hanya jika IPv6 beserta PTR, firewall, dan outbound benar-benar siap. Host mail memakai DNS langsung; proxy HTTP/CDN tidak menangani SMTP/IMAP. Audit DNS publik melalui DNS-over-HTTPS, 2 November 2026: `mail.bteklabs.com A` dan apex `bteklabs.com A` sama-sama `202.83.121.173`; MX `10 mail.bteklabs.com`; AAAA tidak ada. PTR `173.121.83.202.in-addr.arpa` mengembalikan NXDOMAIN. SPF adalah `v=spf1 +a +mx -all`; DMARC adalah `p=quarantine` dengan laporan ke `admin@bteklabs.com`. PTR belum diatur dan alamat laporan DMARC perlu diarahkan ke mailbox/alias yang dipantau sebelum cutover. Belum ada perubahan DNS.
+- [ ] MAIL-05 Periksa realm btek eksisting, discovery HTTPS, user/claim email, verifikasi kepemilikan email, hak admin provisioning, serta kebijakan MFA. Jangan membaca/menyalin secret produksi ke dokumen. Discovery publik `https://sso.bteklabs.com/realms/btek/.well-known/openid-configuration` berhasil; issuer dan endpoint OIDC sesuai realm `btek`, scope `openid/email/profile` tersedia, dan `S256` didukung. Metadata discovery menyatakan dukungan pada tingkat realm, bukan konfigurasi client. Template btek-docs menunjukkan client confidential `btek-docs-app`, Authorization Code aktif, implicit/direct grants/service account nonaktif, PKCE S256, pendaftaran user nonaktif, login email aktif, dan reset password nonaktif. Template tidak menetapkan MFA atau `verifyEmail`; status aktual user, email terverifikasi, role, MFA, dan izin admin belum diperiksa di Admin Console. Script btek-docs mengelola sebagian pengaturan realm global dan client miliknya, sehingga provisioning mail harus hanya menambah resource mail.
+- [ ] MAIL-06 Tetapkan lokasi backup terpisah, retensi, RPO/RTO yang diterima, dan penanggung jawab respons insiden. Inventaris repo: `scripts/backup.sh` infra membuat dump PostgreSQL Keycloak dan arsip RustFS secara manual ke direktori lokal `backups/`, tanpa enkripsi/retensi/off-site otomatis; README meminta operator memindahkan backup terenkripsi secara terpisah. Repo btek-docs juga memiliki prosedur backup PostgreSQL/RustFS terpisah. Belum ada prosedur backup mail atau keputusan lokasi, enkripsi otomatis, retensi, RPO/RTO, dan operator respons.
+
+**Gate:** tersedia catatan input produksi dan jalur penerimaan/pengiriman yang bisa digunakan. Preflight yang gagal menahan publikasi mail.
+
+## Tahap 2 — Pembuktian SSO sebelum membangun deployment lengkap
+
+Dokumentasi DMS masih menyatakan panduan OAuth sebagai WIP dan contoh resminya memakai Authentik. Kompatibilitas Keycloak perlu dibuktikan pada versi image yang akan dipakai.
+
+- [x] MAIL-07 Jalankan DMS/Roundcube terisolasi dengan akun uji dan client uji Keycloak. Catat versi/digest, Dovecot yang terbundel, dan mekanisme SASL yang tersedia. PoC berada di `/tmp/btek-mail-poc`, bukan deployment produksi; rincian dan batas uji dicatat di bawah.
+- [ ] MAIL-08 Daftarkan client confidential, Authorization Code Flow, callback persis `https://webmail.bteklabs.com/index.php/login/oauth` untuk produksi dan callback uji terpisah. Nonaktifkan wildcard redirect, implicit flow, direct grants, dan service-account grants yang tidak dipakai. Gunakan PKCE S256 jika didukung versi Roundcube terpilih; catat kemampuan sebenarnya sebelum mewajibkannya di Keycloak.
+- [ ] MAIL-09 Konfigurasikan scope minimum `openid email profile`, client authentication yang kompatibel dengan Roundcube, serta mapping identitas kanonis ke email mailbox. Email harus unik, terverifikasi, dan perubahan alamat dikelola admin agar pengguna tidak mengalihkan login ke mailbox lain.
+- [x] MAIL-10 Buktikan DMS memvalidasi access token Keycloak. Mulai dari mekanisme UserInfo yang didokumentasikan DMS; bila perlu introspection RFC 7662, gunakan konfigurasi Dovecot sesuai versi dan credential client tersendiri. Endpoint `/userinfo` dan `/token/introspect` memiliki kontrak berbeda; jangan hanya menukar URL tanpa membuktikan response dan autentikasinya. PoC membuktikan token valid diterima Dovecot melalui UserInfo, sementara token palsu ditolak; juga membuktikan jalur validasi JWT lokal Dovecot.
+- [ ] MAIL-11 Terapkan otorisasi `mail-user` dan pembatasan token dari client/audience mail. Buktikan role/policy tersebut benar-benar ditegakkan pada jalur login/token dan Dovecot, bukan sekadar ditambahkan sebagai claim. Token client btek-docs, user tanpa izin mail, token kedaluwarsa, identitas tidak cocok, dan user tanpa mailbox harus ditolak. Jika konfigurasi bawaan belum dapat menegakkannya, selesaikan mapping/policy validator yang didukung sebelum melanjutkan. PoC sudah membuktikan role tanpa izin dan client selain Roundcube ditolak dengan mapper role serta validasi JWT lokal Dovecot; masih perlu diterapkan aman pada realm `btek` dan menguji kasus penolakan lain serta regresi client btek-docs.
+- [ ] MAIL-12 Buktikan login SSO, buka inbox, kirim melalui SMTP OAuth, dan refresh access token. Uji logout lokal, logout Keycloak, disable user, pencabutan role, dan Keycloak tidak tersedia. Ukur masa cache/token serta sesi IMAP yang sudah aktif; tentukan batas pencabutan akses dan prosedur pemutusan sesi. Jangan menjanjikan logout seketika tanpa hasil uji. **Status parsial, diperiksa ulang 11 November 2026:** bukti PoC 2 November tetap mencatat login Code+PKCE, inbox, SMTP OAuth, refresh endpoint, disable user, pencabutan role pada token baru, logout OIDC, dan autentikasi Dovecot saat Keycloak mati. Source Roundcube 1.7.5 pada image yang dipin mendaftarkan refresh pada `refresh`, `keep-alive`, `storage_init`, dan `smtp_connect`; token diperbarui saat kedaluwarsa pada request web/IMAP/SMTP, bukan lewat timer latar. Error refresh 4xx membunuh sesi Roundcube; error jaringan/5xx tidak membunuh sesi lewat cabang 4xx. Logout OIDC hanya berjalan jika `end_session_endpoint` ditemukan pada OIDC discovery; konfigurasi belum mengatur URI discovery, jadi ditambahkan pada `mail/config/roundcube/oauth.inc.php`. PoC lama kini tidak bisa dijalankan ulang karena bind source di `/tmp/btek-mail-poc` hilang; container lama berhenti dan sumber file realm berubah menjadi direktori root-owned. Uji runtime tombol logout dengan CSRF, kedaluwarsa/refresh otomatis, outage, waktu hidup sesi IMAP yang sudah terbuka, dan batas pencabutan masih perlu diulang pada PoC yang dapat dijalankan.
+
+### Bukti PoC lokal — 2 November 2026
+
+- Stack disposable memakai `ghcr.io/docker-mailserver/docker-mailserver:16.0.1` (`sha256:d0fe7668defe157aad57ea31b1707ad1e2fb57d7a91bdf17cbdf876549946c86`), Roundcube `1.7.5-apache` (`sha256:a6ef4cff166b5e2056238bb400ca84210bd796c83d859495ab67e60101ff2c55`), dan Keycloak `26.8.1` (`sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332`). Image DMS memuat Dovecot `2.4.1-4 (7d8c0e5759)` dengan SASL `XOAUTH2` dan `OAUTHBEARER`.
+- Hanya Keycloak dan Roundcube yang bind ke loopback host (`127.0.0.1:18080` dan `127.0.0.1:18088`); DMS tidak mempublikasikan port host. Semua container dan secret PoC terpisah dari produksi. Tidak ada perubahan DNS atau Keycloak produksi.
+- Roundcube generic OAuth menyelesaikan Authorization Code Flow dengan PKCE S256 dan callback uji `http://127.0.0.1:18088/index.php/login/oauth`; halaman akhir menunjukkan Inbox. Pengujian memakai simulasi browser HTTP lokal. Karena cookie Keycloak bertanda `Secure`, harness Requests meneruskan cookie hanya pada loopback; ini bukan pengganti uji browser produksi melalui HTTPS.
+- Siklus token pada realm lokal: refresh token diterima (`200`); setelah claim role `mail_access=mail-user` dicabut, refresh tetap berhasil tetapi access token baru tidak membawa claim tersebut; refresh token ditolak (`400`) setelah endpoint logout OIDC (`204`); refresh untuk user yang dinonaktifkan ditolak (`400`). User dan role dipulihkan setelah skenario. Ini menunjukkan role baru berlaku pada token baru; token lama dan sesi IMAP aktif tidak otomatis dicabut oleh perubahan role.
+- Saat Keycloak lokal dihentikan, Dovecot menerima access token yang sudah diterbitkan melalui IMAP XOAUTH2 dengan TLS dan verifikasi CA/hostname aktif; refresh token tidak dapat diperbarui karena endpoint Keycloak tidak tersedia. Jadi akses token yang masih berlaku tetap dapat dipakai selama outage sampai masa berlakunya habis. Uji ini tidak mengukur batas waktu atau perilaku refresh otomatis Roundcube.
+- Permintaan langsung ke endpoint logout Roundcube tanpa token CSRF dibalas `403`; logout lokal UI belum dinyatakan berhasil. Logout OIDC diuji pada endpoint Keycloak, bukan bukti bahwa tombol logout Roundcube mengakhiri sesi SSO Keycloak.
+- Token diuji terhadap IMAP TLS dan SMTP submission STARTTLS dengan CA lokal yang dipercaya dan verifikasi peer aktif. Dovecot menerima token Keycloak; SMTP menerima satu email lokal dengan respons `250`. Setelah mekanisme Dovecot dibatasi ke `oauthbearer xoauth2`, login dengan password mailbox ditolak. Tidak ada pemeriksaan TLS yang dimatikan.
+- Konfigurasi dasar UserInfo DMS menerima user yang memiliki mailbox meski tidak memiliki role `mail-user`, dan menerima token valid dari client Keycloak lain. Jadi UserInfo saja tidak menegakkan role atau client/audience. Token palsu ditolak.
+- Policy berhasil diuji di PoC dengan mapper role Keycloak yang mengeluarkan claim datar `mail_access=mail-user`, `active_attribute=mail_access`/`active_value=mail-user`, serta validasi JWT lokal Dovecot. Dovecot hanya diberi public key untuk authorized party `roundcube-poc` di path dictionary `/etc/dovecot/keys/<azp>/<alg>/<kid>`; Keycloak token tanpa role dan token dari client lain ditolak. Access token PoC awalnya tidak memiliki `sub`; mapper subject Keycloak perlu ditambahkan sebelum validasi lokal berhasil.
+- PoC memodifikasi scope `roles` hanya pada realm uji dan menulis config/key runtime ke container disposable. Produksi harus memakai client scope khusus mail yang hanya ditautkan ke client mail, provisioning terbatas, berkas key persisten, validasi HTTPS issuer, dan prosedur rotasi JWKS/key. Endpoint Keycloak antar-container PoC menggunakan HTTP pada network lokal; endpoint produksi harus HTTPS dengan verifikasi sertifikat.
+- Rujukan teknis: [DMS OAuth2/OIDC](https://docker-mailserver.github.io/docker-mailserver/latest/config/account-management/supplementary/oauth2/), [Dovecot OAuth2 dan validasi lokal](https://doc.dovecot.org/2.4.1/core/config/auth/databases/oauth2.html), serta [Roundcube OAuth](https://github.com/roundcube/roundcubemail/wiki/Configuration%3A-OAuth2).
+
+**Gate:** pembacaan dan pengiriman memakai OAuth berhasil, penolakan akses yang salah terbukti, dan tidak diperlukan password mailbox pengguna atau pelonggaran pemeriksaan TLS.
+
+## Tahap 3 — Stack dan ingress
+
+- [x] MAIL-13 Tulis Compose project `mail/` dengan DMS, Roundcube, volume terpisah untuk mail/state/log/SQLite, serta batas awal 1 CPU/1 GiB untuk DMS dan 0,2 CPU/192 MiB untuk Roundcube. `docker compose --env-file .env.example -f compose.yaml config --quiet` lulus dan hasil render memuat service `mailserver`/`roundcube`; project belum dijalankan dari Compose repository ini. Ownership runtime, backup, dan restore tetap diperiksa pada MAIL-27/31/35.
+- [x] MAIL-14 Pakai image resmi Roundcube yang dipin dengan digest, SQLite persisten, referensi secret enkripsi sesi, HTTPS, dan healthcheck TCP. Secret asli serta pemeriksaan kesiapan aplikasi saat runtime termasuk MAIL-31; pemulihan secret termasuk MAIL-27/28.
+- [x] MAIL-15 Konfigurasikan network `mail` terpisah dan alias `btek-mail-roundcube` pada network `proxy`. DMS tidak bergabung ke `proxy`; Roundcube memakai alias internal `mail.bteklabs.com` yang cocok dengan nama sertifikat. Resolusi DNS/egress dan akses HTTPS issuer pada host tujuan diuji di MAIL-31.
+- [x] MAIL-16 Konfigurasikan host IMAP/SMTP tetap `mail.bteklabs.com`, verifikasi TLS, issuer HTTPS Keycloak, dan redirect SSO Roundcube berdasarkan PoC. Penyediaan sertifikat dan route Caddy termasuk MAIL-17/18; uji login produksi termasuk MAIL-34.
+- [ ] MAIL-17 Tambahkan route Caddy dan variable `WEBMAIL_PUBLIC_URL`. Terapkan dalam dua langkah: backend mail siap lebih dahulu, kemudian reload Caddy tervalidasi. Putuskan apakah webmail publik atau dibatasi VPN/IP berdasarkan kebutuhan pengguna.
+- [ ] MAIL-18 Sediakan sertifikat publik valid untuk SMTP/IMAP dengan ACME terpisah yang memakai DNS-01 credential terbatas. Sediakan hook atomik untuk memasang fullchain/private key dan reload DMS setelah renewal. Jangan bergantung pada layout internal storage Caddy. HTTP-01 hanya dipilih jika rutenya dikoordinasikan dengan Caddy.
+- [ ] MAIL-19 Aktifkan Rspamd, kebijakan antispam/antivirus sesuai kapasitas, pembatasan rate/ukuran pesan, kuota, log rotation, healthcheck, dan anti-spoofing. Gunakan capability DMS yang memang dibutuhkan; jangan menyalin hardening service web yang bisa merusak daemon mail.
+
+## Tahap 4 — Identitas dan lifecycle mailbox
+
+- [ ] MAIL-20 Buat provisioning client mail yang aman diulang: hanya resource milik mail, tidak membuat/reset realm btek, tidak merotasi secret tanpa instruksi, dan tidak menghapus client/user lain. Gunakan credential provisioning terbatas; jangan simpan admin bootstrap Keycloak dalam container Roundcube.
+- [ ] MAIL-21 Dokumentasikan onboarding: pastikan user Keycloak dan email terverifikasi, provision mailbox/kuota/alias melalui CLI resmi, lalu aktifkan hak mail. Jangan memberikan hak hanya karena alamat memakai domain organisasi.
+- [ ] MAIL-22 Dokumentasikan offboarding: cabut hak/token/sesi, blok akses mail, atur penerimaan/forward sesuai kebijakan retensi, lalu arsip/hapus hanya setelah keputusan operator. Disable user Keycloak tidak otomatis menghapus mailbox atau menghentikan incoming mail.
+- [ ] MAIL-23 Kelola perubahan email kanonis dan alias tanpa membuat dua identitas mengakses mailbox yang sama tanpa sengaja. Pisahkan alias penerimaan dengan identitas login dan izin pengiriman.
+- [ ] MAIL-24 Jalankan ulang provisioning btek-docs dan mail bergantian; buktikan kedua client tetap benar dan login btek-docs tidak berubah. Catat pengaturan realm global yang masih dikelola script btek-docs agar perubahan antarrepo tidak saling menimpa.
+
+## Tahap 5 — DNS, pengiriman, dan operasi
+
+- [ ] MAIL-25 Buat DKIM dan publikasikan SPF/DKIM/DMARC sesuai seluruh sumber pengiriman sah. Mulai DMARC monitoring lalu naikkan enforcement setelah laporan diperiksa; inventaris SPF yang sudah ada agar tidak membuat beberapa record SPF.
+- [ ] MAIL-26 Siapkan postmaster/abuse, envelope sender/bounce handling, serta monitoring queue, penolakan SMTP, spam, kapasitas disk, sertifikat, backup, dan kegagalan SSO. Nilai MTA-STS/TLS-RPT setelah DNS dan sertifikat stabil.
+- [ ] MAIL-27 Buat backup konsisten untuk mail-data, mail-state, konfigurasi akun/alias, DKIM/TLS yang diperlukan, file SQLite Roundcube, dan secret pemulihan. Koordinasikan snapshot/freeze/stop singkat DMS; gunakan prosedur stop/up sesuai versi DMS, bukan mengasumsikan `start/stop` aman. Backup Keycloak eksisting tetap dijalankan oleh operasi infra.
+- [ ] MAIL-28 Enkripsi backup, simpan di luar host, tetapkan retensi, dan uji restore ke project/volume baru di host terisolasi. Verifikasi isi mailbox, alias, kontak/preferensi, key DKIM, dan akses SSO; catat waktu pemulihan aktual.
+- [ ] MAIL-29 Tambahkan workflow deploy-mail dengan secret/variable production yang terpisah, concurrency, preflight Compose/secret/file, pengiriman seluruh artefak, dan healthcheck. Workflow infra perlu membawa variable Caddy webmail saat merender env agar deploy infra berikutnya tidak menghilangkan route.
+- [ ] MAIL-30 Dokumentasikan upgrade image, pembacaan breaking changes Dovecot/Roundcube, rotasi client secret, renewal TLS, serta pemantauan harian. Recreate mail tidak boleh menimpa file akun/DKIM dinamis dengan template kosong.
+
+## Tahap 6 — Penerimaan dan cutover
+
+- [ ] MAIL-31 Jalankan pemeriksaan Compose dan Caddy serta uji keterjangkauan network pada lingkungan terisolasi. Bedakan hasil validasi konfigurasi dari bukti runtime.
+- [ ] MAIL-32 Uji kirim/terima dengan penyedia eksternal (misalnya Gmail dan Outlook), balasan, lampiran, bounce, alias, kuota, dan alignment SPF/DKIM/DMARC. Delivery berhasil tidak otomatis menjamin masuk inbox; periksa lokasi serta header pesan.
+- [ ] MAIL-33 Buktikan open relay ditolak: pengirim eksternal tanpa autentikasi hanya dapat mengirim ke domain yang dilayani; relay ke domain luar wajib autentikasi/otorisasi. Uji juga pengiriman sebagai alamat pengguna lain ditolak kecuali diberi izin.
+- [ ] MAIL-34 Ulangi matriks SSO tahap 2 pada hostname/sertifikat produksi, termasuk refresh, disable user, role, audience, serta kegagalan Keycloak. Periksa log tidak memuat bearer token atau password.
+- [ ] MAIL-35 Uji restart/recreate mail tanpa kehilangan data dan tanpa restart Keycloak/RustFS/app; deploy infra berikutnya mempertahankan konfigurasi mail. Jalankan latihan restore sebelum menerima mail penting.
+- [ ] MAIL-36 Siapkan TTL dan catat nilai DNS awal sebelum cutover. Buka backend dan TLS lebih dahulu, uji akun pilot, lalu ubah MX sesuai rencana migrasi bila diperlukan. Rekonsiliasi mail yang mungkin masih menuju provider lama selama propagasi.
+- [ ] MAIL-37 Amati error/queue/SSO/delivery setelah cutover. Catat versi, timestamp, hasil uji, referensi log yang sudah disanitasi, operator, serta setiap pengecualian yang diterima pada checklist ini.
+
+## Rollback
+
+- Sebelum cutover MX: nonaktifkan route webmail atau kembalikan Caddyfile sebelumnya, dan hentikan project mail tanpa menghapus volume. Pertahankan state untuk diagnosis.
+- Setelah menerima email: lindungi mailbox serta queue yang baru terbentuk. Kembalikan MX hanya bila provider lama masih menerima email dan lakukan rekonsiliasi pesan kedua sisi; perubahan DNS tidak memindahkan email yang sudah diterima.
+- Rollback image hanya bila format state/schema kompatibel. Bila tidak, pulihkan backup teruji ke lingkungan baru dan rekonsiliasi pesan setelah snapshot sebelum mengalihkan layanan. Jangan menghapus volume atau menimpa state produksi untuk mencoba downgrade.
+- Kegagalan integrasi SSO ditangani dengan menahan akses webmail sambil memperbaiki client/validator. Jangan membuat fallback password bersama atau mematikan verifikasi token/TLS untuk memulihkan akses.
+
+## Input yang sudah dikonfirmasi
+
+- Belum ada provider/mailbox organisasi yang perlu dimigrasikan. Kebutuhan awal 1–10 mailbox, alias sederhana, satu operator.
+- IP tujuan `202.83.121.173` dinyatakan statis; inbound/outbound TCP 25 diizinkan; PTR dapat disetel, tetapi record aktual belum ada.
+- Host disebut 2 core/4 GB oleh pengguna. Snapshot OS menunjukkan 3,2 GiB RAM dan belum menunjukkan tekanan aktif saat idle; peak setelah stack mail berjalan belum diukur.
+- Compose project `btek-mail` dan PoC OAuth lokal tersedia. Belum ada client Keycloak mail produksi, sertifikat mail, route webmail, backup mail, atau uji pengiriman produksi.
+
+Keputusan yang masih terbuka dan item yang dipengaruhinya tercantum pada **Antrean kerja setelah Compose mail → Menunggu keputusan operator**. Jangan membuka gate produksi berdasarkan default perencanaan saja.
+
+### Keputusan tambahan — 11 November 2026
+
+- [x] Catat keputusan akses publik, Let’s Encrypt, delegasi default kuota/limit, dan backup dua mingguan dengan penyimpanan dua tahun pada tabel di atas.
+- [x] Konfirmasi dasar perhitungan retensi: setiap backup disimpan dua tahun sejak dibuat, sesuai pilihan pengguna pada 11 November 2026.
+- [ ] Tetapkan kebijakan akun: email terverifikasi, MFA, pemberian role, pencabutan sesi, serta forward/arsip/hapus saat offboarding. Penjelasan kepada pengguna belum berarti persetujuan kebijakan.
+
+Keputusan ini belum diterapkan pada runtime dan tidak menyelesaikan gate implementasi MAIL terkait.
+
+## Kriteria selesai
+
+Seluruh gate MAIL-01–MAIL-37 terpenuhi atau pengecualian operasionalnya diputuskan dan didokumentasikan. Pengguna berizin dapat login melalui Keycloak eksisting, membuka mailbox, dan mengirim/ menerima email; token/identitas tidak sah ditolak. Delivery, DNS, TLS renewal, persistence, backup/restore, dan rollback terbukti. Deployment mail memiliki siklus sendiri, dan provisioning/release btek-docs tetap berfungsi.
+
+## Referensi resmi
+
+- [Docker Mailserver: OAuth2/OIDC dan provisioning akun](https://docker-mailserver.github.io/docker-mailserver/latest/config/account-management/supplementary/oauth2/).
+- [Roundcube: konfigurasi OAuth2](https://github.com/roundcube/roundcubemail/wiki/Configuration%3A-OAuth2).
+- [Roundcube: image Docker dan konfigurasi persisten](https://github.com/roundcube/roundcubemail-docker).
+- [Keycloak: OIDC endpoints dan alur authorization code](https://www.keycloak.org/securing-apps/oidc-layers).
+
+Gunakan dokumentasi versi yang cocok dengan image terpilih ketika implementasi; URL `latest` dan wiki dapat berubah.
+
+## Pelaksanaan keputusan — 11 November 2026
+
+- [x] Siapkan route webmail publik HTTPS dan pertahankan variabelnya dalam deploy infra. Aktivasi produksi setelah backend siap.
+- [x] Terapkan default kuota 1 GiB dan ukuran pesan 25 MiB pada DMS/Roundcube.
+- [x] Siapkan helper instalasi/renewal sertifikat Let’s Encrypt melalui Certbot DNS-01.
+- [x] Validasi Compose, Caddy, PHP dan helper sertifikat secara lokal.
+- [ ] Terapkan batas 100 pesan/jam per akun setelah konfigurasi Rspamd terbukti.
+- [ ] Implementasikan backup setiap 14 hari dengan retensi dua tahun per snapshot setelah tujuan luar host dan credential dipilih.
+
+Bukti lokal 11 November 2026: Compose infra dan mail `config --quiet` lulus; Caddy 2.11.7 `adapt --validate` lulus; PHP lint Roundcube lulus; `bash mail/tests/certificate-hook.sh` membuktikan instalasi awal, pergantian pasangan sertifikat, dan penolakan key tidak cocok tanpa mengganti sertifikat aktif. Pengujian hook memakai sertifikat lokal dan Docker stub, bukan issuance ACME atau restart DMS nyata. Gate MAIL-17/18/19 tetap terbuka sampai bukti produksi tersedia. Backup otomatis dan rate limit per akun belum diterapkan.
+
+#### Pemeriksaan lokal lanjutan — 11 November 2026
+
+- Roundcube image yang dipin mengonfirmasi pemanggilan refresh saat hook `refresh`, `keep-alive`, `storage_init` (sebelum akses IMAP), dan `smtp_connect`, serta hanya jika token kedaluwarsa. Tidak ada refresh periodik di latar.
+- Keycloak discovery memasok `end_session_endpoint`, yang digunakan Roundcube untuk RP-Initiated Logout setelah task logout lokal. Penambahan discovery URL di konfigurasi Roundcube menutup prasyarat konfigurasi itu; klik logout belum berhasil diuji ulang.
+- Pemeriksaan source menunjukkan refresh dengan respons HTTP 4xx memanggil `kill_session()`. Kegagalan request lain hanya mencatat error pada instance request; efek retry antar-request dan UX belum diuji runtime.
+- `docker compose ... config --format json` diperiksa dengan assertion: DMS hanya pada network `mail`; Roundcube pada `mail` dan `proxy`; hanya SMTP TCP/25 dipublikasikan dan 587/993 sekadar internal. Lulus. Network `btek-mail-poc` lama masih ada tetapi 0 container terpasang; pemeriksaan runtime antar-container belum terulang.
+- PHP lint `oauth.inc.php` lulus. Gate MAIL-12 tetap terbuka untuk matriks runtime di atas; gate lingkungan manual MAIL-31 (DNS/port/egress pada host Ubuntu) tetap terpisah.
