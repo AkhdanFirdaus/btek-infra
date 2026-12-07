@@ -46,3 +46,8 @@ bteklabs.com, www.bteklabs.com {
     reverse_proxy btek-fe:3000
   }
 }
+
+absensi.hanoman.co.id {
+  encode zstd gzip
+  reverse_proxy paspapan:80
+}
