@@ -130,6 +130,9 @@ def checks():
     a.record('MAIL-19 atomic rolling window admits exactly 100 concurrent events and releases only expired capacity')
 
     token = a.direct_tokens()['access_token']
+    a.require(dms('doveconf', '-h', 'quota_storage_size') == '1G', 'Default quota is not exactly 1 GiB')
+    a.require(bool(re.search(r'STORAGE\s+\d+\s+1048576\s', dms('doveadm', 'quota', 'get', '-u', a.EMAIL))),
+              'Fresh mailbox default quota differs from 1 GiB')
     a.require(smtp_send(token, 'oversize', 'x' * (26214400 + 1)) == 552, 'Oversize SMTP message not rejected')
     dms('setup', 'quota', 'set', a.EMAIL, '1k')
     a.wait_for('small fixture quota', lambda: bool(re.search(r'STORAGE\s+\d+\s+1\s', dms('doveadm', 'quota', 'get', '-u', a.EMAIL))))

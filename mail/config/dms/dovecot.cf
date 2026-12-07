@@ -1,1 +1,3 @@
 auth_mechanisms = oauthbearer xoauth2
+# DMS converts the byte limit through decimal MB; override its 1073M result exactly.
+quota_storage_size = 1G

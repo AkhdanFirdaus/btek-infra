@@ -82,6 +82,10 @@ account list before every grant, reactivation, or canonical email change.
 
 ## MAIL-21 — Onboarding
 
+For the Indonesian step-by-step guide on an existing deployment, see
+[Membuat email baru](CREATE-MAILBOX.md). That guide runs from `/opt/infra/mail`;
+the commands below retain the repository-root context defined above.
+
 1. Complete the decision record and production prerequisites above. Locate the
    existing Keycloak user by stable UUID; verify `enabled`, unique canonical
    email, ownership verification, and the required MFA policy. Do not create a

@@ -137,6 +137,21 @@ Production SFTP connectivity/capacity, real secret escrow, host-loss recovery,
 full Keycloak restore, external DSN delivery, alert routing and production RTO
 acceptance remain operator gates. See [BACKUP-OPERATIONS.md](../BACKUP-OPERATIONS.md).
 
+## Exact default quota regression (MAIL-19)
+
+```sh
+python3 -B mail/tests/quota-default.py
+python3 -B mail/tests/quota-default.py cleanup
+```
+
+Uses separate project `btek-mail-quota-default`, ignored private runtime
+`mail/runtime/quota-default`, and the acceptance loopback ports (other fixtures
+must be stopped). Verifies a fresh mailbox has exactly 1G / 1048576 KiB, an
+explicit 2M account override survives recreate, account data and a mailbox folder
+remain, and fresh OAuth IMAP login works before/after recreate. Source runtime
+and volumes are isolated; fixture containers stop on exit. The broader policy
+suite also asserts the exact default before setting any per-account quota.
+
 ## Deployment and operating procedures (MAIL-29–30)
 
 ```sh

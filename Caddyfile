@@ -28,6 +28,25 @@ desk.bteklabs.com {
   reverse_proxy btek-mail-roundcube:80
 }
 
+bteklabs.com, www.bteklabs.com {
+  encode zstd gzip
+
+  # Redirect www -> non-www (opsional)
+  @www host www.bteklabs.com
+  redir @www https://bteklabs.com{uri} permanent
+
+  # Backend API (Go Gin)
+  @api path /api/* /healthz /uploads/*
+  handle @api {
+    reverse_proxy btek-be:8080
+  }
+
+  # Frontend (SvelteKit Bun)
+  handle {
+    reverse_proxy btek-fe:3000
+  }
+}
+
 absensi.hanoman.co.id {
   encode zstd gzip
   reverse_proxy paspapan:80

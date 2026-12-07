@@ -92,11 +92,11 @@ Checklist MAIL-01–37 di bawah tetap menjadi sumber bukti dan status. Checklist
 
 ### B. Pekerjaan manual pada server Ubuntu tujuan
 
-- [ ] **MAIL-03:** Ukur peak CPU, RAM/swap, I/O, disk, dan container saat beban representatif; tetapkan kuota, limit, serta ambang alert dari hasilnya. Snapshot idle yang sudah ada belum menyelesaikan item ini.
-- [ ] **MAIL-04, MAIL-31:** Periksa IP `202.83.121.173`, listener port 25, firewall, egress SMTP/DNS/HTTPS, serta resolusi issuer Keycloak dari host dan container. Periksa network Docker `proxy` sebelum menjalankan stack.
-- [ ] **MAIL-18:** Pasang sertifikat dan private key `mail.bteklabs.com` pada path runtime dengan izin terbatas; jalankan renewal dan verifikasi DMS menyajikan sertifikat baru. Metode ACME/credential DNS ditetapkan terlebih dahulu.
-- [ ] **MAIL-08–11, MAIL-20–21:** Setelah client/role Keycloak tersedia, isi `.env` dan material public key JWKS pada direktori runtime, provision mailbox pilot lewat CLI DMS, lalu cocokkan email mailbox dengan identitas SSO. Secret tidak dimasukkan ke repository.
-- [ ] **MAIL-17, MAIL-29, MAIL-31:** Salin artefak deploy, jalankan preflight Compose, hidupkan backend mail, periksa log/health, kemudian terapkan dan reload route Caddy sesuai pilihan akses webmail. Catat perintah dan hasil sebenarnya.
+- [x] **MAIL-03:** Ukur peak CPU, RAM/swap, I/O, disk, dan container saat beban representatif; tetapkan kuota, limit, serta ambang alert dari hasilnya. **Selesai menurut konfirmasi operator pada 7 Desember 2026 untuk pilihan baris ini.** Angka peak dan evidence rinci belum dilampirkan; tidak diklaim sebagai pengukuran independen agen.
+- [x] **MAIL-04, MAIL-31:** Periksa IP `202.83.121.173`, listener port 25, firewall, egress SMTP/DNS/HTTPS, serta resolusi issuer Keycloak dari host dan container. Periksa network Docker `proxy` sebelum menjalankan stack. **Selesai menurut konfirmasi operator, 7 Desember 2026**; hasil command rinci belum dilampirkan.
+- [x] **MAIL-18:** Pasang sertifikat dan private key `mail.bteklabs.com` pada path runtime dengan izin terbatas; jalankan renewal dan verifikasi DMS menyajikan sertifikat baru. Metode ACME/credential DNS ditetapkan terlebih dahulu. **Selesai menurut konfirmasi operator, 7 Desember 2026**; bukti issuance/renewal/served certificate belum dilampirkan.
+- [x] **MAIL-08–11, MAIL-20–21:** Setelah client/role Keycloak tersedia, isi `.env` dan material public key JWKS pada direktori runtime, provision mailbox pilot lewat CLI DMS, lalu cocokkan email mailbox dengan identitas SSO. Secret tidak dimasukkan ke repository. **Selesai menurut konfirmasi operator, 7 Desember 2026**; tidak membaca secret produksi untuk mencatat status ini.
+- [x] **MAIL-17, MAIL-29, MAIL-31:** Salin artefak deploy, jalankan preflight Compose, hidupkan backend mail, periksa log/health, kemudian terapkan dan reload route Caddy sesuai pilihan akses webmail. Catat perintah dan hasil sebenarnya. **Operator mengonfirmasi 7 Desember 2026: email telah dideploy pada server target dan dapat digunakan melalui https://webmail.bteklabs.com.** Tidak ada deploy ulang atau pemeriksaan server independen oleh agen pada pembaruan ini.
 - [ ] **MAIL-19, MAIL-26:** Periksa Rspamd, queue, anti-spoofing, log rotation, resource limit, disk, sertifikat, dan alert di host. Sesuaikan konfigurasi kode jika hasil runtime menuntut perubahan.
 - [ ] **MAIL-27–28:** Jalankan backup terenkripsi ke tujuan di luar host dan latihan restore ke project/volume terisolasi; periksa mailbox, alias, SQLite, DKIM, TLS, serta secret pemulihan. Catat waktu pemulihan aktual.
 - [ ] **MAIL-24, MAIL-32–35:** Jalankan uji regresi btek-docs, kirim/terima eksternal, penolakan open relay, matriks SSO produksi, dan restart/recreate tanpa kehilangan data.
@@ -394,6 +394,8 @@ Field realm global yang masih ditulis provisioning Docs: `realm=btek`, `enabled=
 
 ## Pelaksanaan MAIL-21–23 — 7 Desember 2026
 
+- [x] Tambahkan [panduan praktis bahasa Indonesia membuat email baru](../mail/CREATE-MAILBOX.md): konteks server `/opt/infra/mail`/project btek-mail, pemeriksaan benturan identitas, user Keycloak, mailbox interaktif tanpa password di argumen, kuota 1 GiB, client role paling akhir, fresh login/kirim-terima/refresh serta penanganan kegagalan tanpa menghapus data. Tautkan dari README dan runbook lifecycle. Perubahan ini hanya dokumentasi; tidak membuat user/mailbox produksi atau menutup gate penerimaan MAIL-21.
+
 - [x] Dokumentasikan perintah onboarding, kuota/alias, pemisahan role/identitas, offboarding, perubahan kanonis, validasi dan rollback dalam [`mail/MAILBOX-OPERATIONS.md`](../mail/MAILBOX-OPERATIONS.md).
 - [x] Catat keputusan pengguna: **retensi/arsip/hapus/forward belum ditetapkan; wajib keputusan operator**. Form keputusan mempunyai gate UNSET; tidak ada hapus/forward/arsip otomatis. Retensi snapshot backup dua tahun tidak dijadikan retensi mailbox. Akses akun yang sudah ada dapat dicabut tanpa memutuskan disposition, dengan data/routing dipertahankan.
 - [x] Tambahkan [`rehearsal lifecycle`](../mail/tests/mailbox-lifecycle.py), jalankan dari fixture kosong menggunakan `python3 -B mail/tests/mailbox-lifecycle.py cleanup` lalu `python3 -B mail/tests/mailbox-lifecycle.py run`. **8 pemeriksaan lulus**, `suite_complete=true`, selesai 07-12-2026 06:16:29 UTC+07. Bukti tersanitasi ada di `mail/runtime/mailbox-lifecycle/results.json`, diabaikan Git.
@@ -511,3 +513,97 @@ ClamAV tetap nonaktif sesuai profil awal; antispam bukan jaminan antivirus. Aler
 - [ ] Admin/auditor yang berizin mengisi actual realm/user/email/MFA/effective permissions dan bukti pilot/refresh/revocation/regresi produksi; policy yang belum dipilih wajib diputuskan owner. Tanpa bukti ini MAIL-05 utama tetap terbuka.
 
 Validasi artefak: seluruh tautan lokal pada dua lembar dan README terkait ter-resolve, **10 blok shell lolos `bash -n`** tanpa mengeksekusi sampling host, JSON bukti konsisten, dan `git diff --check` lulus. Tidak ada benchmark/load test, paket baru, deploy, akun/secret produksi, perubahan resource limit, MFA atau policy realm dalam pekerjaan ini.
+
+## Konfirmasi operator — deployment produksi tersedia
+
+Pengguna mengonfirmasi pada 7 Desember 2026 bahwa email telah dideploy di server
+target dan dapat digunakan melalui `https://webmail.bteklabs.com`; lima baris
+antrean B yang dipilih pengguna ditandai selesai berdasarkan konfirmasi tersebut.
+Catatan lama tentang belum adanya deployment adalah status historis. Tidak ada
+command/output server, angka peak atau bukti renewal baru yang dilampirkan pada
+konfirmasi ini, dan agen tidak melakukan pemeriksaan/deploy independen.
+
+Tindak lanjut berikutnya tetap terpisah dari sekadar webmail dapat digunakan:
+
+- [ ] **MAIL-19 produksi:** Catat native health, Redis/Rspamd, effective Postfix size/anti-spoof/milter policy, kuota, limiter rolling-window/persistensi, log rotation serta limit aktual. Gunakan akun pilot dan lab untuk uji batas/outage; jangan membanjiri atau mematikan dependency produksi untuk mengulang suite lokal.
+- [ ] **MAIL-26 produksi:** Tetapkan mailbox operasional dan owner/receiver alert, verifikasi postmaster/abuse dan bounce, isi operations config privat, jalankan probe manual dan tinjau hasilnya. Hubungkan collector/rules/receiver, aktifkan timer monitor setelah rute siap, lalu uji alert sampai diterima/diakui. Status backup/retention yang belum siap tetap dicatat sebagai dependency MAIL-27–28, bukan dianggap sehat.
+
+MAIL-19/26 utama belum ditutup hanya berdasarkan keberhasilan login/penggunaan
+webmail. Tidak ada perubahan policy atau instalasi timer produksi pada pembaruan ini.
+
+## Bukti runtime MAIL-19/26 dari operator — 7 Desember 2026
+
+Sumber: output command pada host target `taurus` yang dikirim pengguna; monitor
+sampled_at **2026-12-07 05:48:54 UTC / 12:48:54 UTC+07**. Agen tidak menjalankan
+command pada host produksi atau membaca operations config privat.
+
+### MAIL-19 — Pemeriksaan yang sudah terbukti
+
+- [x] DMS dan Roundcube dilaporkan healthy setelah sekitar 53 menit, dengan digest
+  sesuai Compose repository. Hanya SMTP dipublikasikan pada `202.83.121.173:25`;
+  port lain pada output adalah port container, bukan bukti publikasi host.
+- [x] Native hook dijalankan tanpa output/error yang dilaporkan; Redis PONG,
+  Rspamd configtest syntax OK. Monitor membaca controller Rspamd dan mencatat
+  scanned=2, rejected=0, deferred=0 pada sampel ini.
+- [x] Effective Postfix `message_size_limit=26214400`, `milter_default_action=tempfail`,
+  serta `reject_authenticated_sender_login_mismatch` pada mua_sender_restrictions.
+- [x] Quota command akun pilot mengembalikan STORAGE value=156, limit=1098752,
+  message count=1. Kuota aktif, tetapi kesesuaian limit persis 1 GiB belum ditutup.
+- [x] Cocokkan effective `quota_storage_size`: operator mengonfirmasi **1073M**,
+  `mailbox_size_limit=1073741824` dan `virtual_mailbox_limit=1073741824`. Inspeksi read-only
+  image DMS pinned menunjukkan `POSTFIX_MAILBOX_SIZE_LIMIT / 1000000` kemudian
+  suffix M pada `setup.d/dovecot.sh:181–189`; nilai input 1073741824 menghasilkan
+  1073M, konsisten dengan limit STORAGE 1098752, sedikit di atas 1 GiB. Jangan
+  mengganti input Postfix atau kuota akun tanpa memastikan konfigurasi actual.
+- [ ] Bukti enforcement strict rolling 100/60 menit, persistensi/fail-closed, spam/
+  sender rejection, log rotation dan resource limit actual masih diperlukan untuk
+  penutupan MAIL-19; setting yang terbaca bukan bukti seluruh enforcement.
+
+### MAIL-26 — Hasil monitor dan tindak lanjut
+
+- [x] Monitor berjalan dan melaporkan service_up=1 untuk kedua service; queue=0,
+  oldest=0, SSO discovery up=1, sertifikat tersisa sekitar 89,9 hari dan disk
+  docker_data/runtime 31,22%. Zero auth/reject log lines berlaku hanya pada window
+  probe, bukan bukti tidak pernah ada kegagalan.
+- [x] Lima critical teridentifikasi: service_addresses probe failed,
+  no_successful_backup, alert_owner kosong, alert_receiver kosong, dan retention
+  failed/missing/stale (age=-1). Warning=0. Tidak menganggap critical tersebut sehat.
+- [x] Preview service-addresses pada host sekarang lulus dengan
+  `service_aliases_to_add=[]`, `applied=false`, `sender_policy=receive_only`.
+  Target kanonis dan alias penerimaan diterima helper; tidak perlu apply untuk
+  menambahkan alias. Label sender_policy pada preview bukan bukti sender deny
+  sudah aktif atau uji delivery; rerun monitor dan uji sender/delivery tetap diperlukan.
+- [ ] Tetapkan owner dan receiver alert nyata. Periksa status backup/retention pada
+  state_directory yang sama dengan job; age=-1 berarti monitor tidak menemukan
+  bukti sukses, bukan bukti pasti semua repository kosong. Selesaikan MAIL-27–28
+  dan jalankan ulang probe; jangan memalsukan status atau menonaktifkan alarm.
+- [ ] Setelah alias diverifikasi/diterapkan pada window yang sesuai, uji delivery
+  postmaster/abuse, receiver/acknowledgement serta jalur collector/rules/timer.
+
+Checklist diperbarui berdasarkan bukti operator; MAIL-19/26 belum ditutup penuh.
+Tidak ada restart, perubahan kuota, alias, secret, backup atau timer produksi
+yang dilakukan agen pada analisis hasil ini.
+
+### Tindak lanjut kuota dan preview alias — 7 Desember 2026
+
+- [x] Operator mengonfirmasi preview alias lulus tanpa perubahan. Tidak menjalankan
+  apply/recreate untuk memperbaiki alarm alamat yang penyebabnya belum diverifikasi
+  ulang oleh monitor; penerimaan target/alias sudah lolos helper pada invocation ini.
+- [x] Perbaiki default global di `mail/config/dms/dovecot.cf` dengan
+  `quota_storage_size = 1G`, dimuat DMS sebagai local.conf sesudah conf.d.
+  Postfix tetap 1073741824 byte; override kuota per akun dipertahankan.
+- [x] Tambahkan regression assertion default tepat 1 GiB pada suite policy sebelum
+  kuota akun diubah; tambahkan `mail/tests/quota-default.py` untuk fixture khusus.
+  Run dari fixture kosong **4 checks PASS**, suite_complete=true, selesai
+  **07-12-2026 13:40:32 UTC+07**. Bukti privat `mail/runtime/quota-default/results.json`.
+  Default fresh mailbox adalah 1G/1048576 KiB; override akun 2M tetap 2048 KiB
+  setelah recreate, data akun dan folder mailbox tetap ada, fresh OAuth IMAP
+  berhasil sebelum/sesudah. Semua container fixture dihentikan. Syntax Python
+  dan git diff --check lulus; suite policy penuh tidak diulang pada perbaikan ini.
+- [ ] Operator memasang perubahan file pada host, recreate hanya mailserver pada
+  window yang diterima, kemudian melaporkan default 1G dan quota akun tanpa override
+  1048576 KiB. Jangan menimpa/menghapus override individual untuk mengubah default.
+- [ ] Jalankan monitor kembali; preview alias yang lulus belum membuktikan delivery,
+  sender deny maupun penerimaan alert. Status backup/retensi dan owner/receiver
+  tetap harus diselesaikan sesuai hasil probe terbaru. Tidak ada perubahan server
+  produksi yang dilakukan agen saat memperbaiki repository dan menguji fixture.
