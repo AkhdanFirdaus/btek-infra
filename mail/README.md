@@ -28,6 +28,10 @@ docker compose --env-file .env -f compose.yaml ps
 
 Provision each mailbox with the DMS `setup email add` command. Mailbox passwords should be random and not given to users; Dovecot accepts only XOAUTH2/OAUTHBEARER. Mail data, DMS state/configuration, logs, and Roundcube SQLite state use separate persistent storage.
 
+Untuk langkah praktis membuat alamat baru pada deployment yang sudah berjalan,
+ikuti [Membuat email baru](CREATE-MAILBOX.md): identitas Keycloak, akun DMS,
+kuota, client role dan pemeriksaan login/kirim-terima.
+
 Follow [Mailbox lifecycle](MAILBOX-OPERATIONS.md) for onboarding, offboarding,
 aliases and canonical email changes. Retention/forwarding/disposal decisions are
 operator gates; none is automated. Receiving aliases may also permit SMTP send-as
@@ -53,6 +57,12 @@ DMS enables quotas with a default of 1 GiB per mailbox and limits the complete
 encoded message to 25 MiB. Roundcube uses the same message limit; usable attachment
 size is smaller due to MIME encoding. Existing per-mailbox quota overrides still
 apply. Verify with `doveadm quota get -u user@bteklabs.com` and a delivery over quota.
+The local Dovecot override pins `quota_storage_size = 1G` because this DMS image
+converts the Postfix byte limit through decimal MB and otherwise produces 1073M.
+After installing the updated config, recreate only mailserver in a maintenance
+window, then verify `doveconf -h quota_storage_size` reports `1G` and a mailbox
+without an explicit override reports STORAGE limit `1048576` KiB. Existing account
+overrides remain authoritative; do not reset them in bulk to change the default.
 Authenticated submission is limited to **100 admissions in each rolling 60-minute
 window per SASL account**. Disk-capacity alerts remain MAIL-26 and are not installed.
 
