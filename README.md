@@ -8,9 +8,14 @@ Host infra adalah `https://sso.bteklabs.com`, `https://s3.bteklabs.com`, dan `ht
 
 Workflow `.github/workflows/deploy-infra.yml` memakai GitHub Environment `production`, berjalan manual atau dari tag `infra-v*`, dan hanya mengubah stack infra. Atur `DEPLOY_PATH=/opt/infra`. Workflow memakai variable dan secret berikut:
 
-Variables: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH`, `DEPLOY_PORT`, `KEYCLOAK_PUBLIC_URL`, `RUSTFS_S3_PUBLIC_URL`, `RUSTFS_CONSOLE_PUBLIC_URL`, `POSTGRES_ADMIN_USER`, `KEYCLOAK_ADMIN_USERNAME`.
+Variables: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH`, `DEPLOY_PORT`, `KEYCLOAK_PUBLIC_URL`, `RUSTFS_S3_PUBLIC_URL`, `RUSTFS_CONSOLE_PUBLIC_URL`, `POSTGRES_ADMIN_USER`, `KEYCLOAK_ADMIN_USERNAME`, `WEBMAIL_PUBLIC_URL` (default `https://webmail.bteklabs.com`, dipertahankan saat render env).
 
 Secrets: `DEPLOY_SSH_PRIVATE_KEY`, `DEPLOY_KNOWN_HOSTS`, `POSTGRES_ADMIN_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `RUSTFS_ACCESS_KEY_ID`, `RUSTFS_SECRET_ACCESS_KEY`. Dua secret RustFS dipetakan menjadi root credential saat bootstrap. Jangan bagikan root credential ke btek-docs.
+
+Mail memiliki workflow terpisah `.github/workflows/deploy-mail.yml`, environment
+`mail-production` dan tag `mail-v*`, dengan input/SSH/client secret bernama `MAIL_*`.
+Ikuti [panduan deploy mail](mail/DEPLOY-OPERATIONS.md) untuk preflight, preservasi
+runtime, checkpoint, upgrade/rollback dan rotasi; workflow ini tidak deploy infra.
 
 Untuk bootstrap manual, siapkan `.env.production` dari `.env.example`, buat network bersama, lalu:
 

@@ -30,6 +30,10 @@ services:
       POSTFIX_MAILBOX_SIZE_LIMIT: "1073741824"
       POSTFIX_MESSAGE_SIZE_LIMIT: "26214400"
       ENABLE_RSPAMD: "1"
+      ENABLE_RSPAMD_REDIS: "1"
+      RSPAMD_CHECK_AUTHENTICATED: "1"
+      LOGROTATE_INTERVAL: daily
+      LOGROTATE_COUNT: "7"
       ENABLE_SPAMASSASSIN: "0"
       ENABLE_AMAVIS: "0"
       ENABLE_CLAMAV: "0"
@@ -50,12 +54,24 @@ services:
       - ./config/dms/dovecot.cf:/tmp/docker-mailserver/dovecot.cf:ro
       - ./config/dms/oauth2-local.conf.ext:/tmp/docker-mailserver/oauth2-local.conf.ext:ro
       - ./config/dms/user-patches.sh:/tmp/docker-mailserver/user-patches.sh:ro
+      - ./config/dms/postfix-main.cf:/tmp/docker-mailserver/postfix-main.cf:ro
+      - ./config/rspamd/rspamd.local.lua:/etc/rspamd/rspamd.local.lua:ro
+      - ./config/rspamd/worker-controller.inc:/etc/rspamd/override.d/worker-controller.inc:ro
+      - ./config/rspamd/worker-proxy.inc:/etc/rspamd/override.d/worker-proxy.inc:ro
+      - ./config/rspamd:/etc/rspamd/btek-mail:ro
+      - ./scripts/healthcheck.sh:/run/btek-mail/healthcheck.sh:ro
       - ${MAIL_TLS_DIR:?MAIL_TLS_DIR is required}:/run/dms-tls:ro
       - ${MAIL_JWKS_DIR:?MAIL_JWKS_DIR is required}:/etc/dovecot/keys:ro
     networks:
       mail:
         aliases:
           - ${MAIL_HOSTNAME:?MAIL_HOSTNAME is required}
+    healthcheck:
+      test: ["CMD", "bash", "/run/btek-mail/healthcheck.sh"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 90s
 
   roundcube:
     image: roundcube/roundcubemail@sha256:a6ef4cff166b5e2056238bb400ca84210bd796c83d859495ab67e60101ff2c55

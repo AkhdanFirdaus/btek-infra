@@ -1,0 +1,31 @@
+groups:
+  - name: btek-mail
+    rules:
+      - alert: BtekMailWarning
+        expr: btek_mail_alerts_warning > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mail warning threshold reached; inspect private monitor-status.json"
+      - alert: BtekMailCritical
+        expr: btek_mail_alerts_critical > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mail probe reports a critical condition; inspect private monitor-status.json"
+      - alert: BtekMailMonitorStale
+        expr: time() - btek_mail_monitor_timestamp_seconds > 600 or absent(btek_mail_monitor_timestamp_seconds)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Mail monitoring output is missing or stale"
+      - alert: BtekMailBackupDue
+        expr: btek_mail_backup_age_seconds >= 1209600
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mail backup is at least 14 days old"

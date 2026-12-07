@@ -1,0 +1,9 @@
+[Unit]
+Description=Collect BTEK mail metrics every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/5:00
+Unit=btek-mail-monitor.service
+
+[Install]
+WantedBy=timers.target

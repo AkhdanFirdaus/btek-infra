@@ -5,12 +5,18 @@ umask 077
 lineage=${RENEWED_LINEAGE:?Run as a Certbot deploy hook with RENEWED_LINEAGE set}
 target=${1:?Usage: install-certificate.sh ABSOLUTE_TLS_DIRECTORY ABSOLUTE_MAIL_ENV_FILE}
 env_file=${2:?An absolute mail env file is required}
+hostname=${3:-mail.bteklabs.com}
 [[ $target = /* && $env_file = /* ]] || { echo 'Paths must be absolute' >&2; exit 1; }
 cd "$(dirname "$0")/.."
 openssl x509 -in "$lineage/fullchain.pem" -checkend 86400 -noout
+openssl verify -purpose sslserver -verify_hostname "$hostname" \
+  -untrusted "$lineage/fullchain.pem" "$lineage/fullchain.pem"
 cert_key=$(openssl x509 -in "$lineage/fullchain.pem" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum)
 private_key=$(openssl pkey -in "$lineage/privkey.pem" -pubout -outform DER | sha256sum)
 [[ $cert_key = "$private_key" ]] || { echo 'Certificate/key mismatch' >&2; exit 1; }
+mkdir -p "$target/releases"
+exec 9>"$target/.install.lock"
+flock -x 9
 # Reject unexpected existing files before changing either public link.
 for name in fullchain.pem privkey.pem; do
   if [[ -e $target/$name || -L $target/$name ]]; then
@@ -19,7 +25,6 @@ for name in fullchain.pem privkey.pem; do
     }
   fi
 done
-mkdir -p "$target/releases"
 release=$(mktemp -d "$target/releases/cert-XXXXXXXX")
 install -m 644 "$lineage/fullchain.pem" "$release/fullchain.pem"
 install -m 600 "$lineage/privkey.pem" "$release/privkey.pem"

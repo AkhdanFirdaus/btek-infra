@@ -3,6 +3,7 @@
 !.env.example
 backups/
 mail/runtime/
+mail/operations.json
 *.dump
 *.tar.gz
 *.sha256

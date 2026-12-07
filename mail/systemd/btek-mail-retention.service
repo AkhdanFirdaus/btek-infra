@@ -1,0 +1,10 @@
+[Unit]
+Description=Expire each BTEK mail snapshot at its own two-year anniversary
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/infra/mail/scripts/mail-operations.py --config /etc/btek-mail/operations.json --apply retention
+TimeoutStartSec=2h

@@ -1,0 +1,11 @@
+[Unit]
+Description=Consistent encrypted BTEK mail backup when 14 days are due
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+UMask=0077
+WorkingDirectory=/opt/infra
+ExecStart=/usr/bin/python3 /opt/infra/mail/scripts/mail-operations.py --config /etc/btek-mail/operations.json --if-due backup
+TimeoutStartSec=45min
