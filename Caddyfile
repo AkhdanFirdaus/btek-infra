@@ -18,6 +18,16 @@ desk.bteklabs.com {
   reverse_proxy btek-docs-app:3000
 }
 
+{$WEBMAIL_PUBLIC_URL:https://webmail.bteklabs.com} {
+  tls {
+    issuer acme {
+      dir https://acme-v02.api.letsencrypt.org/directory
+    }
+  }
+  encode zstd gzip
+  reverse_proxy btek-mail-roundcube:80
+}
+
 absensi.hanoman.co.id {
   encode zstd gzip
   reverse_proxy paspapan:80

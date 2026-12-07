@@ -1,0 +1,2 @@
+# Do not bypass submission policy when the Rspamd milter is unavailable.
+milter_default_action = tempfail

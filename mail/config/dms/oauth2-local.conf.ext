@@ -1,0 +1,21 @@
+auth_mechanisms {
+  oauthbearer = yes
+  xoauth2 = yes
+}
+
+oauth2 {
+  introspection_mode = local
+  username_attribute = email
+  active_attribute = mail_access
+  active_value = mail-user
+  force_introspection = yes
+  issuers = https://sso.bteklabs.com/realms/btek
+
+  oauth2_local_validation {
+    dict fs {
+      fs posix {
+        prefix = /etc/dovecot/keys/
+      }
+    }
+  }
+}

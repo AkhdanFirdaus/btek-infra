@@ -1,0 +1,22 @@
+{
+  "checked_at_utc": "2026-12-07T00:59:45.011565+00:00",
+  "requested_issuer": "https://sso.bteklabs.com/realms/btek",
+  "method": "GET discovery only; system CA verification; no redirects/proxy/token/admin access",
+  "production_admin_audit": "NOT_CHECKED",
+  "http_status": 200,
+  "checks": {
+    "issuer_matches": true,
+    "required_scopes_supported": true,
+    "pkce_s256_supported": true,
+    "authorization_code_supported": true,
+    "code_response_supported": true,
+    "client_secret_post_supported": true,
+    "client_secret_basic_supported": true,
+    "authorization_endpoint_same_issuer_origin": true,
+    "token_endpoint_same_issuer_origin": true,
+    "userinfo_endpoint_same_issuer_origin": true,
+    "jwks_uri_same_issuer_origin": true,
+    "end_session_endpoint_same_issuer_origin": true
+  },
+  "public_discovery": "PASS"
+}

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily BTEK mail retention maintenance
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=btek-mail-retention.service
+
+[Install]
+WantedBy=timers.target

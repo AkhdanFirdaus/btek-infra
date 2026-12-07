@@ -8,12 +8,14 @@ services:
   caddy:
     image: caddy:2.11.7-alpine
     restart: unless-stopped
-    mem_limit: 256m
+    cpus: 0.25
+    mem_limit: 128m
     logging: *default-logging
     security_opt:
       - "no-new-privileges:true"
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
+      WEBMAIL_PUBLIC_URL: ${WEBMAIL_PUBLIC_URL:-https://webmail.bteklabs.com}
       KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:?KEYCLOAK_PUBLIC_URL is required}
       RUSTFS_S3_PUBLIC_URL: ${RUSTFS_S3_PUBLIC_URL:?RUSTFS_S3_PUBLIC_URL is required}
       RUSTFS_CONSOLE_PUBLIC_URL: ${RUSTFS_CONSOLE_PUBLIC_URL:?RUSTFS_CONSOLE_PUBLIC_URL is required}
@@ -30,7 +32,8 @@ services:
   keycloak-db:
     image: postgres:17.11-alpine3.24
     restart: unless-stopped
-    mem_limit: 1g
+    cpus: 0.25
+    mem_limit: 512m
     logging: *default-logging
     security_opt:
       - "no-new-privileges:true"
@@ -50,7 +53,8 @@ services:
     image: quay.io/keycloak/keycloak:26.8.1
     command: ["start", "--http-enabled=true", "--proxy-headers=xforwarded"]
     restart: unless-stopped
-    mem_limit: 2g
+    cpus: 0.75
+    mem_limit: 1g
     logging: *default-logging
     security_opt:
       - "no-new-privileges:true"
@@ -63,7 +67,7 @@ services:
       KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:?KEYCLOAK_PUBLIC_URL is required}
       KC_HOSTNAME_STRICT: "true"
       KC_HEALTH_ENABLED: "true"
-      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=25"
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=55 -XX:InitialRAMPercentage=15"
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?KEYCLOAK_ADMIN_USERNAME is required}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?KEYCLOAK_ADMIN_PASSWORD is required}
     depends_on:
@@ -80,6 +84,7 @@ services:
   rustfs:
     image: rustfs/rustfs:1.0.3
     restart: unless-stopped
+    cpus: 0.5
     mem_limit: 1g
     logging: *default-logging
     security_opt:

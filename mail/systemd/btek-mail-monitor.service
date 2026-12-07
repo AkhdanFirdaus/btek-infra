@@ -1,0 +1,10 @@
+[Unit]
+Description=BTEK mail health metrics (read-only)
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+SuccessExitStatus=1
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/infra/mail/scripts/mail-monitor.py --config /etc/btek-mail/operations.json --metrics-file /var/lib/node_exporter/textfile_collector/btek_mail.prom
+TimeoutStartSec=3min

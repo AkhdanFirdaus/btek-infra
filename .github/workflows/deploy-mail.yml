@@ -1,0 +1,37 @@
+name: Deploy mail
+on:
+  workflow_dispatch:
+  push:
+    tags: ["mail-v*"]
+permissions:
+  contents: read
+concurrency:
+  group: production-mail
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: mail-production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage, validate and deploy independent mail stack
+        shell: bash
+        env:
+          MAIL_DEPLOY_HOST: ${{ vars.MAIL_DEPLOY_HOST }}
+          MAIL_DEPLOY_USER: ${{ vars.MAIL_DEPLOY_USER }}
+          MAIL_DEPLOY_PORT: ${{ vars.MAIL_DEPLOY_PORT }}
+          MAIL_DEPLOY_PATH: ${{ vars.MAIL_DEPLOY_PATH }}
+          MAIL_OPERATIONS_CONFIG: ${{ vars.MAIL_OPERATIONS_CONFIG }}
+          MAIL_HOSTNAME: ${{ vars.MAIL_HOSTNAME }}
+          MAIL_PUBLIC_IPV4: ${{ vars.MAIL_PUBLIC_IPV4 }}
+          MAIL_POSTMASTER_ADDRESS: ${{ vars.MAIL_POSTMASTER_ADDRESS }}
+          KEYCLOAK_ISSUER: ${{ vars.MAIL_KEYCLOAK_ISSUER }}
+          MAIL_CONFIG_DIR: ${{ vars.MAIL_CONFIG_DIR }}
+          MAIL_TLS_DIR: ${{ vars.MAIL_TLS_DIR }}
+          MAIL_JWKS_DIR: ${{ vars.MAIL_JWKS_DIR }}
+          ROUNDCUBE_DES_KEY: ${{ secrets.MAIL_ROUNDCUBE_DES_KEY }}
+          ROUNDCUBE_OAUTH_CLIENT_SECRET: ${{ secrets.MAIL_ROUNDCUBE_OAUTH_CLIENT_SECRET }}
+          MAIL_DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.MAIL_DEPLOY_SSH_PRIVATE_KEY }}
+          MAIL_DEPLOY_KNOWN_HOSTS: ${{ secrets.MAIL_DEPLOY_KNOWN_HOSTS }}
+        run: bash mail/scripts/deploy-mail-ci.sh
