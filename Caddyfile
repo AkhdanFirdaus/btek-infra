@@ -27,3 +27,8 @@ desk.bteklabs.com {
   encode zstd gzip
   reverse_proxy btek-mail-roundcube:80
 }
+
+absensi.hanoman.co.id {
+  encode zstd gzip
+  reverse_proxy paspapan:80
+}
