@@ -250,7 +250,7 @@ class DeployTests(unittest.TestCase):
 import json,os,sys,tarfile
 from pathlib import Path
 args=sys.argv[1:]
-record={'tool':Path(sys.argv[0]).name,'strict':'StrictHostKeyChecking=yes' in args,'batch':'BatchMode=yes' in args}
+record={'tool':Path(sys.argv[0]).name,'strict':'StrictHostKeyChecking=yes' in args,'batch':'BatchMode=yes' in args,'target':args[-1]}
 identity=Path(args[args.index('-i')+1])
 known=Path(next(a.split('=',1)[1] for a in args if a.startswith('UserKnownHostsFile=')))
 record['private_keys']=not (identity.stat().st_mode & 0o077 or known.stat().st_mode & 0o077)
@@ -272,9 +272,9 @@ if os.environ.get('FAKE_TRANSPORT_FAILURE') and record['tool']=='ssh' and 'pytho
             path.write_text(stub)
             path.chmod(0o700)
         environment = {**os.environ, 'PATH': str(bin_dir) + ':' + os.environ['PATH'],
-            'MAIL_DEPLOY_HOST': 'deploy.invalid', 'MAIL_DEPLOY_USER': 'fixture', 'MAIL_DEPLOY_PORT': '2222',
-            'MAIL_DEPLOY_PATH': '/opt/fixture/mail', 'MAIL_OPERATIONS_CONFIG': '/etc/fixture/operations.json',
-            'MAIL_DEPLOY_SSH_PRIVATE_KEY': 'synthetic fixture only', 'MAIL_DEPLOY_KNOWN_HOSTS': 'synthetic verified fixture entry',
+            'DEPLOY_HOST': 'deploy.invalid', 'DEPLOY_USER': 'fixture', 'DEPLOY_PORT': '2222',
+            'DEPLOY_PATH': '/opt/fixture/', 'MAIL_OPERATIONS_CONFIG': '/etc/fixture/operations.json',
+            'DEPLOY_SSH_PRIVATE_KEY': 'synthetic fixture only', 'DEPLOY_KNOWN_HOSTS': 'synthetic verified fixture entry',
             'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '123456', 'GITHUB_RUN_ATTEMPT': '1', 'FAKE_TRANSPORT_LOG': str(log)}
         command = ['bash', 'mail/scripts/deploy-mail-ci.sh']
         result = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True, text=True)
@@ -283,6 +283,9 @@ if os.environ.get('FAKE_TRANSPORT_FAILURE') and record['tool']=='ssh' and 'pytho
         self.assertTrue(all(r['strict'] and r['batch'] and r['private_keys'] for r in records))
         archive = next(r for r in records if r['tool'] == 'scp')
         self.assertTrue(archive['has_env'] and archive['has_deploy'] and archive['has_runbook'] and archive['private_archive'])
+        self.assertIn('fixture@deploy.invalid:/opt/fixture/mail/.incoming/', archive['target'])
+        apply = next(r for r in records if r['tool'] == 'ssh' and ' apply ' in r['target'])
+        self.assertIn("--root '/opt/fixture/mail'", apply['target'])
         self.assertFalse(archive['has_runtime'] or Path(archive['scratch']).exists())
         environment['FAKE_TRANSPORT_FAILURE'] = '1'
         result = subprocess.run(command, cwd=ROOT, env=environment, capture_output=True, text=True)
@@ -290,8 +293,8 @@ if os.environ.get('FAKE_TRANSPORT_FAILURE') and record['tool']=='ssh' and 'pytho
         self.assertFalse(any(v in result.stdout + result.stderr for k, v in self.values.items() if 'SECRET' in k or 'KEY' in k))
 
     def test_ci_rejects_unsafe_remote_paths_before_transport(self):
-        environment = {**os.environ, 'MAIL_DEPLOY_HOST': 'deploy.invalid', 'MAIL_DEPLOY_USER': 'fixture',
-            'MAIL_DEPLOY_PORT': '22', 'MAIL_DEPLOY_PATH': "/opt/mail';touch /tmp/unsafe", 'MAIL_OPERATIONS_CONFIG': '/etc/mail/operations.json'}
+        environment = {**os.environ, 'DEPLOY_HOST': 'deploy.invalid', 'DEPLOY_USER': 'fixture',
+            'DEPLOY_PORT': '22', 'DEPLOY_PATH': "/opt/mail';touch /tmp/unsafe", 'MAIL_OPERATIONS_CONFIG': '/etc/mail/operations.json'}
         result = subprocess.run(['bash', 'mail/scripts/deploy-mail-ci.sh'], cwd=ROOT, env=environment, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('Invalid absolute deploy/config path', result.stderr)
@@ -304,8 +307,18 @@ if os.environ.get('FAKE_TRANSPORT_FAILURE') and record['tool']=='ssh' and 'pytho
         self.assertEqual(mail['concurrency']['cancel-in-progress'], 'false')
         self.assertNotEqual(mail['concurrency']['group'], infra['concurrency']['group'])
         self.assertEqual(mail['on']['push']['tags'], ['mail-v*'])
-        env = mail['jobs']['deploy']['steps'][1]['env']
-        self.assertTrue(all('MAIL_' in v for v in env.values()))
+        logging = yaml.load((ROOT / '.github/workflows/deploy-logging.yml').read_text(), Loader=yaml.BaseLoader)
+        self.assertEqual(logging['jobs']['deploy']['environment']['name'], 'logging-production')
+        mail_env = mail['jobs']['deploy']['steps'][1]['env']
+        logging_env = logging['jobs']['deploy']['steps'][1]['env']
+        infra_env = infra['jobs']['deploy']['steps'][1]['env']
+        shared = {key: value for key, value in infra_env.items() if key.startswith('DEPLOY_')}
+        self.assertEqual(len(shared), 6)
+        for env in (mail_env, logging_env):
+            self.assertEqual({key: env[key] for key in shared}, shared)
+            self.assertFalse(any(key.startswith(('MAIL_DEPLOY_', 'LOGGING_DEPLOY_')) for key in env))
+        self.assertEqual(mail_env['ROUNDCUBE_OAUTH_CLIENT_SECRET'], '${{ secrets.ROUNDCUBE_OAUTH_CLIENT_SECRET }}')
+        self.assertEqual(logging_env['LOGGING_GRAFANA_OIDC_CLIENT_SECRET'], '${{ secrets.LOGGING_GRAFANA_OIDC_CLIENT_SECRET }}')
         infra_text = (ROOT / '.github/workflows/deploy-infra.yml').read_text()
         self.assertIn('WEBMAIL_PUBLIC_URL: ${{ vars.WEBMAIL_PUBLIC_URL }}', infra_text)
         self.assertIn('names += ["WEBMAIL_PUBLIC_URL"]', infra_text)

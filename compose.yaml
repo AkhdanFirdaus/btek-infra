@@ -19,8 +19,12 @@ services:
       KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:?KEYCLOAK_PUBLIC_URL is required}
       RUSTFS_S3_PUBLIC_URL: ${RUSTFS_S3_PUBLIC_URL:?RUSTFS_S3_PUBLIC_URL is required}
       RUSTFS_CONSOLE_PUBLIC_URL: ${RUSTFS_CONSOLE_PUBLIC_URL:?RUSTFS_CONSOLE_PUBLIC_URL is required}
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
-    networks: [proxy]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./logging/runtime/caddy:/etc/caddy/logging:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [proxy, logging-ingress]
     depends_on:
       keycloak: {condition: service_healthy}
       rustfs: {condition: service_healthy}
@@ -107,6 +111,7 @@ services:
 networks:
   proxy: {name: proxy, external: true}
   keycloak-db-private: {internal: true}
+  logging-ingress: {}
 volumes:
   caddy_data:
   caddy_config:

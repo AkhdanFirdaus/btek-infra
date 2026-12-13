@@ -1,0 +1,63 @@
+discovery.docker "applications" {
+  host = "unix:///var/run/docker.sock"
+
+  filter {
+    name   = "label"
+    values = ["btek.logs=true"]
+  }
+}
+
+discovery.relabel "applications" {
+  targets = discovery.docker.applications.targets
+
+  rule {
+    source_labels = ["__meta_docker_container_label_btek_logs"]
+    regex         = "true"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    regex         = ".+"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex         = ".+"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+}
+
+loki.source.docker "applications" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.applications.output
+  forward_to = [loki.write.central.receiver]
+}
+
+loki.write "central" {
+  external_labels = {
+    host        = sys.env("BTEK_LOG_HOST"),
+    environment = sys.env("BTEK_LOG_ENVIRONMENT"),
+  }
+
+  endpoint {
+    url              = sys.env("BTEK_LOG_INGEST_URL")
+    follow_redirects = false
+
+    basic_auth {
+      username      = sys.env("BTEK_LOG_HOST")
+      password_file = "/run/secrets/loki_password"
+    }
+  }
+}

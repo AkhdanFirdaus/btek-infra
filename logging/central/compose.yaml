@@ -1,0 +1,47 @@
+name: btek-logging
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+services:
+  loki:
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    command: ["-config.file=/etc/loki/config.yaml"]
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 512m
+    volumes:
+      - ./loki.yaml:/etc/loki/config.yaml:ro
+      - loki-data:/loki
+    networks: [default, ingress]
+
+  grafana:
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    restart: unless-stopped
+    logging: *default-logging
+    mem_limit: 384m
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana.ini:/etc/grafana/grafana.ini:ro
+      - ./provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+    environment:
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET__FILE: /run/secrets/grafana_oidc
+    secrets: [grafana_oidc]
+    networks: [default, ingress]
+
+networks:
+  ingress:
+    external: true
+    name: btek-infra_logging-ingress
+
+volumes:
+  loki-data:
+  grafana-data:
+
+secrets:
+  grafana_oidc:
+    file: ${GRAFANA_OIDC_SECRET_FILE:?GRAFANA_OIDC_SECRET_FILE is required}

@@ -1,0 +1,10 @@
+# Merge these settings into a service that already has an image or build.
+services:
+  app:
+    labels:
+      btek.logs: "true"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
