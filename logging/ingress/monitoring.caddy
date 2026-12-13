@@ -1,0 +1,3 @@
+monitoring.bteklabs.com {
+  reverse_proxy grafana:3000
+}

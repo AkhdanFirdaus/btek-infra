@@ -1,0 +1,23 @@
+logs-ingest.bteklabs.com {
+  @push {
+    method POST
+    path /loki/api/v1/push
+  }
+  handle @push {
+    route {
+      basic_auth {
+        import ingest.users
+      }
+      request_body {
+        max_size 4194304
+      }
+      reverse_proxy loki:3100 {
+        header_up -Authorization
+        header_up -X-Scope-OrgID
+      }
+    }
+  }
+  handle {
+    respond 404
+  }
+}

@@ -18,10 +18,10 @@ jobs:
       - name: Stage, validate and deploy independent mail stack
         shell: bash
         env:
-          MAIL_DEPLOY_HOST: ${{ vars.MAIL_DEPLOY_HOST }}
-          MAIL_DEPLOY_USER: ${{ vars.MAIL_DEPLOY_USER }}
-          MAIL_DEPLOY_PORT: ${{ vars.MAIL_DEPLOY_PORT }}
-          MAIL_DEPLOY_PATH: ${{ vars.MAIL_DEPLOY_PATH }}
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
           MAIL_OPERATIONS_CONFIG: ${{ vars.MAIL_OPERATIONS_CONFIG }}
           MAIL_HOSTNAME: ${{ vars.MAIL_HOSTNAME }}
           MAIL_PUBLIC_IPV4: ${{ vars.MAIL_PUBLIC_IPV4 }}
@@ -31,7 +31,7 @@ jobs:
           MAIL_TLS_DIR: ${{ vars.MAIL_TLS_DIR }}
           MAIL_JWKS_DIR: ${{ vars.MAIL_JWKS_DIR }}
           ROUNDCUBE_DES_KEY: ${{ secrets.MAIL_ROUNDCUBE_DES_KEY }}
-          ROUNDCUBE_OAUTH_CLIENT_SECRET: ${{ secrets.MAIL_ROUNDCUBE_OAUTH_CLIENT_SECRET }}
-          MAIL_DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.MAIL_DEPLOY_SSH_PRIVATE_KEY }}
-          MAIL_DEPLOY_KNOWN_HOSTS: ${{ secrets.MAIL_DEPLOY_KNOWN_HOSTS }}
+          ROUNDCUBE_OAUTH_CLIENT_SECRET: ${{ secrets.ROUNDCUBE_OAUTH_CLIENT_SECRET }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: bash mail/scripts/deploy-mail-ci.sh

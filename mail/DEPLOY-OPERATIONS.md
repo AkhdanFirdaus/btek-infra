@@ -9,15 +9,14 @@ rules environment sesuai kebijakan organisasi sebelum memberi akses production.
 
 ## Input GitHub dan persiapan host
 
+Gunakan Repository Variables dan Repository Secrets `DEPLOY_*` yang sama dengan infra. Workflow menurunkan direktori mail dari `${DEPLOY_PATH}/mail`, misalnya `/opt/infra/mail`. Pastikan path runtime dan operations config pada host sesuai dengan direktori ini. [Konfigurasi deploy bersama](../README.md#konfigurasi-dan-deploy)
+
 | Jenis | Nama pada environment `mail-production` |
 | --- | --- |
-| Variables koneksi | `MAIL_DEPLOY_HOST`, `MAIL_DEPLOY_USER`, `MAIL_DEPLOY_PORT`, `MAIL_DEPLOY_PATH` (contoh `/opt/infra/mail`), `MAIL_OPERATIONS_CONFIG` (contoh `/etc/btek-mail/operations.json`) |
-| Variables mail | `MAIL_HOSTNAME`, `MAIL_PUBLIC_IPV4`, `MAIL_POSTMASTER_ADDRESS`, `MAIL_KEYCLOAK_ISSUER`, `MAIL_CONFIG_DIR`, `MAIL_TLS_DIR`, `MAIL_JWKS_DIR` |
-| Secrets SSH | `MAIL_DEPLOY_SSH_PRIVATE_KEY`, `MAIL_DEPLOY_KNOWN_HOSTS` |
-| Secrets aplikasi | `MAIL_ROUNDCUBE_DES_KEY` (24 karakter ASCII, pertahankan nilai yang sudah dipakai), `MAIL_ROUNDCUBE_OAUTH_CLIENT_SECRET` |
+| Variables mail | `MAIL_OPERATIONS_CONFIG` (contoh `/etc/btek-mail/operations.json`), `MAIL_HOSTNAME`, `MAIL_PUBLIC_IPV4`, `MAIL_POSTMASTER_ADDRESS`, `MAIL_KEYCLOAK_ISSUER`, `MAIL_CONFIG_DIR`, `MAIL_TLS_DIR`, `MAIL_JWKS_DIR` |
+| Secrets mail | `MAIL_ROUNDCUBE_DES_KEY` (24 karakter ASCII, pertahankan nilai yang sudah dipakai), `ROUNDCUBE_OAUTH_CLIENT_SECRET` |
 
-Semua input wajib terisi; tidak ada fallback ke credential infra. Path deploy dan
-operations config harus absolut tanpa spasi/metakarakter shell. Tiga path runtime
+Semua input wajib terisi. Path deploy dan operations config harus absolut tanpa spasi atau metakarakter shell. Tiga path runtime
 harus absolut, kanonis, ada dan terpisah dari direktori kode. Gunakan, misalnya,
 `/opt/infra/mail/runtime/{config,tls,keys}`. Jangan menaruh akun/DKIM/secret aktual
 di `mail/config`, `scripts`, atau direktori kode lain yang dikelola deploy.
@@ -162,7 +161,7 @@ admin realm untuk mengubah client btek-docs. Jika overlap secret diperlukan, rev
 dan uji policy rotasi **yang dibatasi ke client ini** pada versi Keycloak terpasang.
 Jangan mengasumsikan secret lama tetap berlaku; tanpa overlap yang terbukti,
 jadwalkan gangguan login/refresh sampai secret baru terpasang. Perbarui secret
-GitHub `MAIL_ROUNDCUBE_OAUTH_CLIENT_SECRET`, deploy kembali, uji fresh login dan
+GitHub `ROUNDCUBE_OAUTH_CLIENT_SECRET`, deploy kembali, uji fresh login dan
 refresh token setelah expiry, lalu invalidasi secret sekunder/lama sesuai policy
 dan periksa penolakan credential lama. Catat waktu/UUID client tanpa nilai secret.
 Rollback secret di Roundcube hanya mungkin jika Keycloak masih menerima secret

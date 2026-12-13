@@ -1,0 +1,34 @@
+name: Deploy logging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Both workflows reload the same Caddy instance.
+concurrency:
+  group: production-infrastructure
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: logging-production
+      url: https://monitoring.bteklabs.com
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy Loki, Grafana, and logging ingress
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          LOGGING_GRAFANA_OIDC_CLIENT_SECRET: ${{ secrets.LOGGING_GRAFANA_OIDC_CLIENT_SECRET }}
+          LOGGING_INGEST_USERS: ${{ secrets.LOGGING_INGEST_USERS }}
+        run: bash logging/scripts/deploy-ci.sh
