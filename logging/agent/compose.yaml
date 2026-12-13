@@ -1,0 +1,29 @@
+name: btek-alloy
+
+services:
+  alloy:
+    image: grafana/alloy:v1.22.1@sha256:74a1164f67d9ca7aa08e2d83cbe757bfcc1347376f89b90ac41ab1b668881ee9
+    command: ["run", "--storage.path=/var/lib/alloy", "/etc/alloy/config.alloy"]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    mem_limit: 128m
+    environment:
+      BTEK_LOG_HOST: ${BTEK_LOG_HOST:?BTEK_LOG_HOST is required}
+      BTEK_LOG_ENVIRONMENT: ${BTEK_LOG_ENVIRONMENT:-production}
+      BTEK_LOG_INGEST_URL: ${BTEK_LOG_INGEST_URL:-https://logs-ingest.bteklabs.com/loki/api/v1/push}
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy
+    secrets: [loki_password]
+
+volumes:
+  alloy-data:
+
+secrets:
+  loki_password:
+    file: ${BTEK_LOG_PASSWORD_FILE:?BTEK_LOG_PASSWORD_FILE is required}

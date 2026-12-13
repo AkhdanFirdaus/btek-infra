@@ -6,16 +6,19 @@ Infrastructure ini memiliki siklus deploy sendiri: Caddy, Keycloak dengan Postgr
 
 Host infra adalah `https://sso.bteklabs.com`, `https://s3.bteklabs.com`, dan `https://storage.bteklabs.com`. Hostname aplikasi `https://desk.bteklabs.com` dirutekan Caddy ke alias `btek-docs-app:3000` pada network bersama `proxy`; nilai `APP_PUBLIC_URL` tetap dikonfigurasi oleh repo btek-docs.
 
-Workflow `.github/workflows/deploy-infra.yml` memakai GitHub Environment `production`, berjalan manual atau dari tag `infra-v*`, dan hanya mengubah stack infra. Atur `DEPLOY_PATH=/opt/infra`. Workflow memakai variable dan secret berikut:
+Deploy infra, mail, dan logging memakai SSH yang sama. Isi konfigurasi bersama di **Settings → Secrets and variables → Actions** pada level repository `btek-infra`.
 
-Variables: `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PATH`, `DEPLOY_PORT`, `KEYCLOAK_PUBLIC_URL`, `RUSTFS_S3_PUBLIC_URL`, `RUSTFS_CONSOLE_PUBLIC_URL`, `POSTGRES_ADMIN_USER`, `KEYCLOAK_ADMIN_USERNAME`, `WEBMAIL_PUBLIC_URL` (default `https://webmail.bteklabs.com`, dipertahankan saat render env).
+- **Repository Variables** memuat `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_PORT` (isi `22` jika port SSH standar), dan `DEPLOY_PATH` (misalnya `/opt/infra`).
+- **Repository Secrets** memuat `DEPLOY_SSH_PRIVATE_KEY` dan `DEPLOY_KNOWN_HOSTS`. Gunakan private key yang sudah diotorisasi untuk user deploy dan host key SSH yang sudah diverifikasi.
 
-Secrets: `DEPLOY_SSH_PRIVATE_KEY`, `DEPLOY_KNOWN_HOSTS`, `POSTGRES_ADMIN_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `RUSTFS_ACCESS_KEY_ID`, `RUSTFS_SECRET_ACCESS_KEY`. Dua secret RustFS dipetakan menjadi root credential saat bootstrap. Jangan bagikan root credential ke btek-docs.
+Jika input bersama saat ini ada di environment `production`, isi nilai repository terlebih dulu. Hapus override `DEPLOY_*` bernama sama dari environment agar ketiga workflow memakai nilai bersama. Input koneksi lama dengan awalan `MAIL_DEPLOY_*` dan `LOGGING_DEPLOY_*` bisa dihapus setelah versi workflow baru aktif.
 
-Mail memiliki workflow terpisah `.github/workflows/deploy-mail.yml`, environment
-`mail-production` dan tag `mail-v*`, dengan input/SSH/client secret bernama `MAIL_*`.
-Ikuti [panduan deploy mail](mail/DEPLOY-OPERATIONS.md) untuk preflight, preservasi
-runtime, checkpoint, upgrade/rollback dan rotasi; workflow ini tidak deploy infra.
+Workflow `.github/workflows/deploy-infra.yml` berjalan manual atau dari tag `infra-v*`, memakai base path `DEPLOY_PATH`, dan membaca input khusus infra dari environment **production**.
+
+- **Environment Variables** memuat `KEYCLOAK_PUBLIC_URL`, `RUSTFS_S3_PUBLIC_URL`, `RUSTFS_CONSOLE_PUBLIC_URL`, `POSTGRES_ADMIN_USER`, `KEYCLOAK_ADMIN_USERNAME`, dan `WEBMAIL_PUBLIC_URL` (opsional, default `https://webmail.bteklabs.com`).
+- **Environment Secrets** memuat `POSTGRES_ADMIN_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `RUSTFS_ACCESS_KEY_ID`, dan `RUSTFS_SECRET_ACCESS_KEY`. Dua secret RustFS dipakai sebagai root credential saat bootstrap.
+
+Mail memakai environment **mail-production** dan deploy ke `${DEPLOY_PATH}/mail`. Logging memakai environment **logging-production**, membaca Compose infra pada base path yang sama, dan menyimpan rilis di `${DEPLOY_PATH}/logging/runtime/deploy`. [Panduan deploy mail](mail/DEPLOY-OPERATIONS.md) · [Panduan deploy logging](logging/README.md)
 
 Untuk bootstrap manual, siapkan `.env.production` dari `.env.example`, buat network bersama, lalu:
 
@@ -57,3 +60,7 @@ docker compose --env-file .env.production -p btek-infra-restore up -d rustfs
 ```
 
 Ganti `BACKUP_TIMESTAMP` dengan nama backup yang benar. Jangan gunakan project atau volume `btek-infra` produksi untuk latihan restore.
+
+## Logging aplikasi
+
+Loki dan Grafana dengan Keycloak SSO berjalan di taurus. Setiap Docker host memakai satu Alloy. Lihat [runbook logging aplikasi](logging/README.md) untuk deployment dan onboarding dengan label `btek.logs`.

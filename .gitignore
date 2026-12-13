@@ -7,3 +7,5 @@ mail/operations.json
 *.dump
 *.tar.gz
 *.sha256
+
+logging/runtime/
