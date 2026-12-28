@@ -79,7 +79,7 @@ services:
       start_period: 90s
 
   roundcube:
-    image: roundcube/roundcubemail@sha256:a6ef4cff166b5e2056238bb400ca84210bd796c83d859495ab67e60101ff2c55
+    image: roundcube/roundcubemail@sha256:3419ba24025fb25005f9721d43d055e4d8eaa4b5fd56fa8afb9c0c4869e9f1b4
     restart: unless-stopped
     cpus: 0.2
     mem_limit: 192m
