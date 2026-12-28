@@ -50,7 +50,8 @@ def php(code):
 
 def fingerprint():
     return a.compose('exec', '-T', 'mailserver', 'sh', '-c',
-        'find /tmp/docker-mailserver/opendkim/keys /run/dms-tls /etc/dovecot/keys -type f -exec sha256sum {} \\; | sort')
+        'find /tmp/docker-mailserver/rspamd/dkim /tmp/docker-mailserver/opendkim/keys '
+        '/run/dms-tls /etc/dovecot/keys -type f ! -name .install.lock -exec sha256sum {} \\; | sort')
 
 
 def run():
@@ -103,6 +104,9 @@ def run():
         return bool(a.compose('exec', '-T', 'mailserver', 'doveadm', 'search', '-u', a.EMAIL, 'HEADER', 'Message-ID', '<backup-fixture@mail.test>'))
     a.wait_for('null-envelope postmaster delivery', delivered, 45)
     expected_keys = fingerprint()
+    apps = runpy.run_path(str(a.ROOT / 'mail/scripts/app-smtp.py'))
+    apps['manage'](ops, 'create', 'recovery', 'recovery@mail.test', R / 'app-recovery.env')
+    app_credential = dict(line.split('=', 1) for line in (R / 'app-recovery.env').read_text().splitlines())
     snapshot = ops.backup()['snapshot_id']
     a.wait_for('backup resumed source', lambda: healthy(source_compose))
     a.require(ops.backup(True)['skipped'] == 'not_due', '14-day due guard failed')
@@ -188,6 +192,11 @@ def run():
     for address in ('postmaster@mail.test', 'abuse@mail.test'):
         a.require(a.compose('exec', '-T', 'mailserver', 'postmap', '-q', address, 'texthash:/etc/postfix/virtual') == a.EMAIL, 'Alias lost')
     a.web_login()
+    a.compose('exec', '-T', 'mailserver', 'python3', '-c',
+        "import json,sys,smtplib,ssl;v=json.load(sys.stdin);s=smtplib.SMTP('mail.mail.test',2525,timeout=10);"
+        "s.ehlo();s.starttls(context=ssl.create_default_context(cafile='/run/dms-tls/ca.pem'));s.ehlo();"
+        "s.login(v['SMTP_USER'],v['SMTP_PASS']);s.quit()", stdin=json.dumps(app_credential))
+    passed('restored application SASL database authenticates with original per-app credential')
     elapsed = time.monotonic() - recovery_start
     a.require(elapsed <= cfg['rto_seconds'], 'Fixture recovery exceeded its test RTO')
     passed('restored mailbox, aliases, SQLite contacts/preferences, DKIM/TLS/JWKS, Redis and fresh SSO login', recovery_seconds=elapsed, fixture_rto_seconds=cfg['rto_seconds'], fixture_rto_met=elapsed <= cfg['rto_seconds'])

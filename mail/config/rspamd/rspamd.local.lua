@@ -12,6 +12,17 @@ rspamd_config:register_symbol({
   callback = function(task)
     local user = task:get_user()
     if not user or user == '' then return end
+    if string.lower(user):match('^app%-[a-z0-9-]+@') then
+      local mime = task:get_from('mime') or {}
+      local smtp = task:get_from('smtp') or {}
+      local headers = task:get_header_full('From') or {}
+      if #headers ~= 1 or #mime ~= 1 or #smtp ~= 1
+        or string.lower(mime[1].addr or '') ~= string.lower(smtp[1].addr or '')
+        or task:get_header('Sender') or task:get_header('Resent-From') or task:get_header('Resent-Sender') then
+        task:set_pre_result('reject', 'Application header From must match its permitted envelope sender', 'btek_app_sender')
+        return
+      end
+    end
     local action = task:get_metric_action()
     if action == 'reject' or action == 'soft reject' then return end
     local key = 'btek:submission:' .. string.lower(user)

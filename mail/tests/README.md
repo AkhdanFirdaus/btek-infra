@@ -137,6 +137,31 @@ Production SFTP connectivity/capacity, real secret escrow, host-loss recovery,
 full Keycloak restore, external DSN delivery, alert routing and production RTO
 acceptance remain operator gates. See [BACKUP-OPERATIONS.md](../BACKUP-OPERATIONS.md).
 
+## Application SMTP username/password
+
+```sh
+python3 -B mail/tests/app-smtp.py
+python3 -B mail/tests/app-smtp.py cleanup
+```
+
+Uses project `btek-mail-app-smtp-test`, ignored runtime `mail/runtime/app-smtp`,
+the acceptance loopback ports and extra loopback 12525 (production publishes no
+2525 port). Requires the acceptance dependencies and a local `btek-docs-app:local`
+image; `BTEK_DOCS_IMAGE`/`BTEK_DOCS_DIR` select another local image/checkout.
+The real SMTP transport and installed Nodemailer from that checkout are mounted
+read-only into the Bun fixture. No app source/dependencies are modified.
+Other mail fixtures must be stopped. Cases cover TLS/auth, wrong password,
+authorization-ID impersonation, unauthenticated relay, envelope/header spoofing,
+null sender, DKIM/local delivery, proxy network isolation, btek-docs sending,
+no IMAP/password access, preserved OAuth login, Redis/Rspamd outage, per-app
+rolling-limit persistence, rotation/revocation and source network composition.
+The rate boundary seeds remaining slots directly in the fixture Redis after
+real admissions; it does not send 100 messages. Only synthetic local recipients
+are used. CA/leaf extensions also satisfy strict TLS verification in the newer
+Python version bundled with DMS. Fixture containers stop on exit; results and
+private credentials remain until scoped cleanup. Backup/restore suite additionally
+seeds an app credential and verifies authentication after encrypted restore.
+
 ## Exact default quota regression (MAIL-19)
 
 ```sh

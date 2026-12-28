@@ -46,6 +46,7 @@ services:
     expose:
       - "587"
       - "993"
+      - "2525"
     volumes:
       - mail_data:/var/mail
       - mail_state:/var/mail-state
@@ -60,9 +61,13 @@ services:
       - ./config/rspamd/worker-proxy.inc:/etc/rspamd/override.d/worker-proxy.inc:ro
       - ./config/rspamd:/etc/rspamd/btek-mail:ro
       - ./scripts/healthcheck.sh:/run/btek-mail/healthcheck.sh:ro
+      - ./config/app-smtp:/run/btek-app-smtp:ro
       - ${MAIL_TLS_DIR:?MAIL_TLS_DIR is required}:/run/dms-tls:ro
       - ${MAIL_JWKS_DIR:?MAIL_JWKS_DIR is required}:/etc/dovecot/keys:ro
     networks:
+      app_smtp:
+        aliases:
+          - ${MAIL_HOSTNAME:?MAIL_HOSTNAME is required}
       mail:
         aliases:
           - ${MAIL_HOSTNAME:?MAIL_HOSTNAME is required}
@@ -110,6 +115,9 @@ services:
       start_period: 30s
 
 networks:
+  app_smtp:
+    name: ${COMPOSE_PROJECT_NAME:-btek-mail}-apps
+    internal: true
   mail:
     name: btek-mail
   proxy:

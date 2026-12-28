@@ -1,5 +1,13 @@
 # Monitoring, backup, dan pemulihan mail (MAIL-26–28)
 
+Kredensial [SMTP aplikasi](APP-SMTP.md) berada pada bind runtime
+`MAIL_CONFIG_DIR/app-smtp` dan ikut snapshot konsisten terenkripsi, termasuk
+database sasldb, maps, registry dan generasi. Seluruhnya secret yang dapat
+dipulihkan. Output credential per aplikasi di luar bind harus disimpan dalam
+secret manager/escrow terpisah. Restore menyiapkan network aplikasi internal baru;
+uji autentikasi sebelum menghubungkan consumer, dan review credential yang dapat
+aktif kembali setelah restore snapshot lama.
+
 Semua perintah produksi dijalankan operator pada host mail. Template tidak
 mengaktifkan timer, menghubungi server backup, atau mengubah mailbox produksi.
 Gunakan `python3 -B mail/tests/backup-restore.py` untuk rehearsal sintetis lokal;

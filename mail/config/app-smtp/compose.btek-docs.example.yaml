@@ -1,0 +1,9 @@
+# Merge with btek-docs compose.production.yaml. Apply SMTP_* from the private app env.
+services:
+  app:
+    networks:
+      app_smtp: {}
+networks:
+  app_smtp:
+    name: btek-mail-apps
+    external: true

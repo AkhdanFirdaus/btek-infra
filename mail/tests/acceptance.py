@@ -117,10 +117,13 @@ def setup():
     (RUNTIME / 'credentials.json').write_text(json.dumps(values))
     tls = RUNTIME / 'tls'
     run('openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '3',
+        '-addext', 'keyUsage=critical,keyCertSign,cRLSign',
         '-subj', '/CN=Mail acceptance CA', '-keyout', str(tls / 'ca.key'), '-out', str(tls / 'ca.pem'))
     run('openssl', 'req', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=mail.mail.test',
         '-keyout', str(tls / 'privkey.pem'), '-out', str(tls / 'request.csr'))
-    (tls / 'extensions.cnf').write_text('subjectAltName=DNS:mail.mail.test,DNS:webmail.mail.test,DNS:sso.mail.test\nextendedKeyUsage=serverAuth\n')
+    (tls / 'extensions.cnf').write_text('subjectAltName=DNS:mail.mail.test,DNS:webmail.mail.test,DNS:sso.mail.test\nextendedKeyUsage=serverAuth\n'
+        'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\n'
+        'subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n')
     run('openssl', 'x509', '-req', '-days', '3', '-in', str(tls / 'request.csr'),
         '-CA', str(tls / 'ca.pem'), '-CAkey', str(tls / 'ca.key'), '-CAcreateserial',
         '-extfile', str(tls / 'extensions.cnf'), '-out', str(tls / 'fullchain.pem'))
@@ -225,6 +228,8 @@ https://webmail.mail.test:18443 {
       proxy:
         aliases: [sso.mail.test, webmail.mail.test]
 networks:
+  app_smtp:
+    name: {PROJECT}-apps
   mail:
     name: {PROJECT}-mail
   proxy:
@@ -486,7 +491,8 @@ def test_network():
     run('docker', 'compose', '--env-file', str(ROOT / '.env.example'), '-f', str(ROOT / 'compose.yaml'), 'config', '--quiet')
     production = json.loads(run('docker', 'compose', '--env-file', str(ROOT / 'mail/.env.example'),
         '-f', str(ROOT / 'mail/compose.yaml'), 'config', '--format', 'json'))
-    require(set(production['services']['mailserver']['networks']) == {'mail'}, 'DMS joined proxy network')
+    require(set(production['services']['mailserver']['networks']) == {'mail', 'app_smtp'}, 'DMS network mismatch')
+    require(production['networks']['app_smtp']['internal'], 'Application SMTP network must be internal')
     require(set(production['services']['roundcube']['networks']) == {'mail', 'proxy'}, 'Roundcube network mismatch')
     published = [(name, p['target']) for name, service in production['services'].items() for p in service.get('ports', [])]
     require(published == [('mailserver', 25)], 'Unexpected production mail ports')
@@ -494,7 +500,7 @@ def test_network():
         '-e', 'KEYCLOAK_PUBLIC_URL=https://sso.bteklabs.com', '-e', 'RUSTFS_S3_PUBLIC_URL=https://s3.bteklabs.com',
         '-e', 'RUSTFS_CONSOLE_PUBLIC_URL=https://storage.bteklabs.com',
         'caddy:2.11.7-alpine', 'caddy', 'adapt', '--config', '/etc/caddy/Caddyfile', '--validate')
-    for name, expected in [('mailserver', {PROJECT + '-mail'}), ('roundcube', {PROJECT + '-mail', PROJECT + '-proxy'})]:
+    for name, expected in [('mailserver', {PROJECT + '-mail', PROJECT + '-apps'}), ('roundcube', {PROJECT + '-mail', PROJECT + '-proxy'})]:
         container = json.loads(run('docker', 'inspect', compose('ps', '-q', name)))[0]
         require(set(container['NetworkSettings']['Networks']) == expected, 'Unexpected runtime network for ' + name)
     record('MAIL-31 infra/mail Compose and production Caddy validate; runtime networks match isolation model')

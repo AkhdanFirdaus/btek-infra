@@ -2,6 +2,44 @@
 
 Taurus menjalankan Loki dengan retensi 7 hari dan Grafana dengan Keycloak SSO. Setiap Docker host menjalankan satu Alloy untuk service Compose yang memilih ikut. Grafana tersedia di `https://monitoring.bteklabs.com`. Agen menulis ke `https://logs-ingest.bteklabs.com/loki/api/v1/push`.
 
+## Alur pengiriman dan pencarian log
+
+Aplikasi mengirim log melalui Alloy di host masing-masing. Operator membuka Grafana di `monitoring.bteklabs.com` untuk mencari log yang tersimpan di Loki.
+
+```mermaid
+flowchart LR
+    subgraph host1["Docker host 01"]
+        api["Aplikasi API"]
+        worker["Worker"]
+        alloy1["Alloy host 01"]
+        api -->|"stdout/stderr + btek.logs=true"| alloy1
+        worker -->|"stdout/stderr + btek.logs=true"| alloy1
+    end
+
+    subgraph host2["Docker host 02"]
+        web["Aplikasi web"]
+        alloy2["Alloy host 02"]
+        web -->|"stdout/stderr + btek.logs=true"| alloy2
+    end
+
+    subgraph taurus["Taurus"]
+        subgraph caddy["Caddy"]
+            ingest["logs-ingest.bteklabs.com"]
+            monitor["monitoring.bteklabs.com"]
+        end
+        loki[("Loki · penyimpanan log")]
+        grafana["Grafana · BTEK Application Logs"]
+        ingest -->|"Teruskan log"| loki
+        monitor --> grafana
+        grafana -->|"Query log"| loki
+    end
+
+    alloy1 -->|"HTTPS push + kredensial host 01"| ingest
+    alloy2 -->|"HTTPS push + kredensial host 02"| ingest
+    operator["Browser operator"] -->|"HTTPS"| monitor
+    grafana -.->|"Login SSO"| keycloak["Keycloak · sso.bteklabs.com"]
+```
+
 ## Deploy lewat GitHub Actions
 
 Di repo btek-infra, buka **Settings → Environments → New environment** dan buat **logging-production**. Workflow membaca Repository Variables dan Repository Secrets `DEPLOY_*` yang sama dengan infra. Isi secret khusus logging di environment ini, lalu jalankan **Actions → Deploy logging → Run workflow** setelah workflow masuk ke default branch. [Konfigurasi deploy bersama](../README.md#konfigurasi-dan-deploy)

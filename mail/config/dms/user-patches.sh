@@ -13,3 +13,4 @@ install -m 0644 \
 # Keep admitted submissions durable across Redis/DMS restarts; this Redis is loopback-only.
 sed -i -E 's/^appendonly .*/appendonly yes/; s/^appendfsync .*/appendfsync always/' /etc/redis/redis.conf
 rspamadm configtest
+bash /run/btek-app-smtp/install.sh
