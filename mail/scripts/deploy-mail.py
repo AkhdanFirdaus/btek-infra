@@ -114,6 +114,8 @@ class Deployment:
         rc = model['services']['roundcube']
         require(all(re.fullmatch(r'[^\s]+@sha256:[a-f0-9]{64}', s['image']) for s in model['services'].values()), 'Mail images must be pinned by digest')
         require(model['networks']['proxy'].get('external') and model['networks']['proxy']['name'] == 'proxy', 'Expected existing infra proxy network')
+        require(model['networks']['app_smtp'].get('internal') and model['networks']['app_smtp']['name'] == 'btek-mail-apps',
+                'Application SMTP requires its own internal network')
         self.run('docker', 'network', 'inspect', 'proxy')
         endpoint = json.loads(self.run('docker', 'context', 'inspect', '--format', '{{json .Endpoints.docker.Host}}'))
         require(endpoint.startswith('unix://') and (not os.environ.get('DOCKER_HOST') or os.environ['DOCKER_HOST'].startswith('unix://')),

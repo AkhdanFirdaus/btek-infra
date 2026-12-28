@@ -1,5 +1,11 @@
 # Mail stack
 
+Applications on the same Docker host can use [dedicated application SMTP](APP-SMTP.md):
+internal port 2525, mandatory STARTTLS and separate per-app username/password.
+Create/rotate/revoke credentials with `scripts/app-smtp.py`; attach consumers only
+to `btek-mail-apps` using the provided Compose override. These credentials provide
+send-only access and never grant IMAP/password access to organizational mailboxes.
+
 This Compose project runs Docker Mailserver and Roundcube separately from the infra stack. DMS publishes SMTP on the configured IPv4 address; Roundcube joins the existing `proxy` network as `btek-mail-roundcube`. The public Caddy route is defined in the infra stack; production activation remains tracked in MAIL-17.
 
 ## Before starting

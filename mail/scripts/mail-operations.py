@@ -333,7 +333,8 @@ class MailOperations:
                 value.pop('ports', None)
                 value.pop('container_name', None)
                 value['restart'] = 'no'
-                value['networks'] = {'mail': {'aliases': [value['hostname']]} } if service == 'mailserver' else {
+                value['networks'] = {'mail': {'aliases': [value['hostname']]},
+                    'app_smtp': {'aliases': [value['hostname']]}} if service == 'mailserver' else {
                     'mail': {}, 'proxy': {'aliases': [name + '-roundcube']}}
                 volumes = []
                 for mount in manifest['mounts'][service]:
@@ -345,7 +346,7 @@ class MailOperations:
                                         'target': destination, 'read_only': not mount['RW']})
                 value['volumes'] = volumes
             template = {'name': name, 'services': services,
-                'networks': {kind: {'name': name + '-' + kind, 'internal': True} for kind in ('mail', 'proxy')},
+                'networks': {kind: {'name': name + '-' + kind, 'internal': True} for kind in ('mail', 'proxy', 'app_smtp')},
                 'volumes': {suffix: {'name': names[path], 'external': True} for path, suffix in VOLUMES.items()}}
             write_json(target / 'compose.restore.json', template)
             elapsed = time.monotonic() - started

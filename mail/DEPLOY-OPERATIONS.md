@@ -1,5 +1,12 @@
 # Deploy, upgrade, rollback, dan rotasi (MAIL-29–30)
 
+Ekstensi [SMTP aplikasi](APP-SMTP.md) memakai network internal `btek-mail-apps`
+dan listener 2525 tanpa port host. Deployment pertama yang menambah network
+merecreate DMS; berikutnya credential dikelola melalui CLI app-smtp (lock bersama
+backup/deploy). Static config ikut bundle, dynamic sasldb/maps tetap pada runtime.
+Checkpoint kode/env tidak menggantikan backup credential runtime. Pemulihan
+snapshot/generasi lama dapat mengaktifkan kembali password yang sudah dicabut.
+
 Deploy mail mempunyai siklus sendiri: `.github/workflows/deploy-mail.yml`, tag
 `mail-v*` atau workflow_dispatch, GitHub Environment **mail-production**, dan
 concurrency `production-mail` dengan cancel-in-progress false. Workflow infra

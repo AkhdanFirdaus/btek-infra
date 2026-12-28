@@ -4,6 +4,11 @@ Tanggal: 2 November 2026. Status: PoC SSO lokal berhasil dan Compose mail sudah 
 
 ## Tujuan
 
+Ekstensi untuk aplikasi Docker satu host: [rencana SMTP aplikasi](app-smtp-plan.md)
+dan [runbook SMTP aplikasi](../mail/APP-SMTP.md). Endpoint internal 2525 memakai
+credential Cyrus SASL per aplikasi dan tetap melewati kebijakan pengiriman DMS;
+password aplikasi tidak membuka IMAP atau menggantikan OAuth webmail.
+
 Menyediakan mailbox organisasi menggunakan Docker Mailserver (DMS), webmail Roundcube, dan autentikasi melalui Keycloak eksisting. Konfigurasi deployment dan runbook dimiliki `btek-infra`. Akun dan sesi organisasi memakai realm eksisting; data email disimpan persisten dan dapat dipulihkan.
 
 Rencana ini melanjutkan batas kepemilikan dalam [rencana pemisahan service](20261023-separate-services-plan.md). Rencana tersebut tetap menjadi sumber status pemisahan infra/app; checklist berikut khusus penambahan mail. Tahap implementasi mengikuti AGENTS.md serta skills ponytail, karpathy-guidelines, dan sixwhyo yang diwajibkan proyek.
